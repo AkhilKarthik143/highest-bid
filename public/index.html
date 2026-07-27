@@ -1187,7 +1187,8 @@ npm<!DOCTYPE html>
         const slotPenalties = Object.fromEntries(LINEUP_SLOTS.map(slot => [slot, Math.max(0, rating - (slotRatings[slot] || rating))]));
         return { slotRatings, slotPenalties, primaryAnchorSlot, eligibleSlots: LINEUP_SLOTS.filter(slot => slotRatings[slot] >= rating - 8) };
       }
-      const raw = computeCsvSlotRatings(attrs, playerOrRow.badgeBonus || playerOrRow.slotFitInputs?.badgeBonus || 0);
+      const slotBadgeBonus = playerOrRow.badgeBonus || playerOrRow.slotFitInputs?.badgeBonus || 0;
+      const raw = computeCsvSlotRatings(attrs, slotBadgeBonus);
       const anchorRaw = raw[primaryAnchorSlot] ?? Math.max(...Object.values(raw));
       const slotPenalties = {};
       const slotRatings = {};
@@ -1199,7 +1200,7 @@ npm<!DOCTYPE html>
       });
       const normalEligibleSlots = LINEUP_SLOTS.filter(slot => slotRatings[slot] >= rating - 8 || listedPositions.includes(slot));
       const versatility = applyVersatilityOverrides(
-        { ...playerOrRow, attrs, rating, position: primaryAnchorSlot, secondaryPosition: secondarySlot, slotFitInputs: { attrs, badgeBonus } },
+        { ...playerOrRow, attrs, rating, position: primaryAnchorSlot, secondaryPosition: secondarySlot, slotFitInputs: { attrs, badgeBonus: slotBadgeBonus } },
         slotRatings, slotPenalties, normalEligibleSlots
       );
       return { slotRatings, slotPenalties, primaryAnchorSlot, eligibleSlots: versatility.eligibleSlots, versatilityProfiles: versatility.versatilityProfiles };
