@@ -1865,18 +1865,15 @@ npm<!DOCTYPE html>
         document.getElementById('lobbyPlayers').innerHTML = room.players.map(player => `<div class="player-pill"><span>${player.name}</span><span class="status">${player.isHost ? 'host' : player.ready ? 'ready' : 'waiting'}</span></div>`).join('');
         const startButton = document.getElementById('startFromLobbyBtn');
         const isHost = room.hostId === (this.socket?.id || '');
-        const enoughPlayers = room.players.length >= 2;
-        const everyoneReady = room.players.every(player => player.ready || player.isHost);
-        const startBlocked = !isHost || !enoughPlayers || !everyoneReady;
+        const roomFull = room.players.length === room.maxPlayers;
+        const startBlocked = !isHost || !roomFull;
         startButton.disabled = startBlocked;
         startButton.setAttribute('aria-disabled', String(startBlocked));
         document.getElementById('lobbyStartHint').textContent = !isHost
           ? 'Waiting for the host to start.'
-          : !enoughPlayers
-            ? 'A second player must join before the draft can start.'
-          : !everyoneReady
-            ? 'All non-host players must press Ready before the draft can start.'
-            : 'Room ready. Start the draft when everyone is set.';
+          : !roomFull
+            ? `Waiting for ${room.maxPlayers - room.players.length} more player${room.maxPlayers - room.players.length === 1 ? '' : 's'}. The draft starts automatically when the room is full.`
+            : 'Starting the shared draft…';
       }
 
       startRoomDraft() {

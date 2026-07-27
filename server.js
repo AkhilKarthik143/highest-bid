@@ -257,10 +257,7 @@ io.on('connection', socket => {
     const room = rooms[(code || '').toUpperCase()];
     if (!room) return callback?.({ ok: false, error: 'Room not found' });
     if (room.hostId !== socket.id) return callback?.({ ok: false, error: 'Only the host can start' });
-    if (room.players.length < 2) return callback?.({ ok: false, error: 'Need at least 2 players' });
-    if (!room.players.every(player => player.id === room.hostId || player.ready)) {
-      return callback?.({ ok: false, error: 'Waiting for every player to mark ready' });
-    }
+    if (room.players.length !== room.maxPlayers) return callback?.({ ok: false, error: 'Waiting for the room to fill' });
 
     room.started = true;
     callback?.({ ok: true });
