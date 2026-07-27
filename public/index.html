@@ -1642,10 +1642,25 @@ npm<!DOCTYPE html>
 
       applyOnlineDraftState(state) {
         if (!state || this.mode === 'same') return;
+        // The server deliberately owns the draft objects. Keep only visual
+        // asset data from the locally loaded catalog so ESPN images appear on
+        // every device without allowing the browser to affect game state.
+        const localById = new Map(this.playerPool.map(player => [player.id, player]));
+        const hydratePlayer = player => {
+          if (!player) return player;
+          const local = localById.get(player.id);
+          return local?.headshotUrl ? { ...player, headshotUrl: local.headshotUrl } : player;
+        };
+        const hydrateTeam = team => ({
+          ...team,
+          drafted: (team.drafted || []).map(hydratePlayer),
+          bench: (team.bench || []).map(hydratePlayer),
+          lineup: Object.fromEntries(Object.entries(team.lineup || {}).map(([slot, player]) => [slot, hydratePlayer(player)]))
+        });
         this.rosterSize = state.rosterSize;
-        this.players = state.teams || [];
-        this.availablePlayers = state.availablePlayers || [];
-        this.currentAuctionPlayer = state.currentAuctionPlayer || null;
+        this.players = (state.teams || []).map(hydrateTeam);
+        this.availablePlayers = (state.availablePlayers || []).map(hydratePlayer);
+        this.currentAuctionPlayer = hydratePlayer(state.currentAuctionPlayer);
         this.highestBid = state.highestBid || 0;
         this.highestBidder = this.players.find(team => team.id === state.highestBidderId) || null;
         this.activeAuctionPlayers = state.activeAuctionPlayers || [];
@@ -1653,7 +1668,7 @@ npm<!DOCTYPE html>
         this.nominationIndex = state.nominationIndex;
         this.round = state.round || 1;
         this.pendingPlacement = state.pendingPlacement || null;
-        this.auctionHistory = state.auctionHistory || [];
+        this.auctionHistory = (state.auctionHistory || []).map(entry => ({ ...entry, player: hydratePlayer(entry.player) }));
         if (state.phase === 'complete') {
           void this.endGame();
           return;
