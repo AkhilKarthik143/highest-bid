@@ -906,7 +906,7 @@ npm<!DOCTYPE html>
         // Do not load the hand-combined CSV here: its duplicate headers (for
         // example, team/pts/ast) overwrite the real rating and season-stat
         // columns with blanks. The two canonical files have stable schemas.
-        const [players, seasonStats, headshots] = await Promise.all([
+        const [players, seasonStats, headshots, positionOverrides] = await Promise.all([
           loadCSV('current_nba_players.csv'),
           loadCSV('archive/nba_player_stats_2026.csv'),
           fetch('/api/espn-headshots', { cache: 'force-cache' })
@@ -914,14 +914,27 @@ npm<!DOCTYPE html>
             .catch(err => {
               console.warn('ESPN headshots are unavailable; showing player initials.', err);
               return {};
-            })
+            }),
+          fetch('player_position_overrides.json', { cache: 'force-cache' })
+            .then(response => response.ok ? response.json() : {})
+            .catch(() => ({}))
         ]);
         const statsByName = indexSeasonStats(seasonStats);
-        return players.map(row => ({
-          ...row,
-          _seasonStats: seasonStatsForPlayer(statsByName, resolveCsvField(row, ['name', 'player', 'player_name'])),
-          _headshotUrl: headshots[normalizePlayerName(resolveCsvField(row, ['name', 'player', 'player_name']))] || ''
-        }));
+        const positionsByName = new Map(Object.entries(positionOverrides).map(([name, positions]) => [normalizePlayerName(name), positions]));
+        return players.map(row => {
+          const name = resolveCsvField(row, ['name', 'player', 'player_name']);
+          const positions = positionsByName.get(normalizePlayerName(name)) || [];
+          return {
+            ...row,
+            position_1: positions[0] || row.position_1,
+            position_2: positions[1] || row.position_2,
+            position_3: positions[2] || row.position_3,
+            position_4: positions[3] || row.position_4,
+            position_5: positions[4] || row.position_5,
+            _seasonStats: seasonStatsForPlayer(statsByName, name),
+            _headshotUrl: headshots[normalizePlayerName(name)] || ''
+          };
+        });
       } catch (err) {
         console.error('Failed to load canonical NBA player data', err);
         return [];
@@ -1168,6 +1181,7 @@ npm<!DOCTYPE html>
       const rating = playerOrRow.rating ?? playerOrRow.base_ovr ?? (attrs ? computeOverallRating(attrs) : 50);
       const primaryAnchorSlot = (playerOrRow.position || playerOrRow.primaryPosition || 'SF').toUpperCase();
       const secondarySlot = (playerOrRow.secondaryPosition || '').toUpperCase();
+      const listedPositions = (playerOrRow.listedPositions || [primaryAnchorSlot, secondarySlot]).map(slot => String(slot || '').toUpperCase()).filter(slot => LINEUP_SLOTS.includes(slot));
       if (!attrs) {
         const slotRatings = playerOrRow.slotRatings || Object.fromEntries(LINEUP_SLOTS.map(slot => [slot, rating]));
         const slotPenalties = Object.fromEntries(LINEUP_SLOTS.map(slot => [slot, Math.max(0, rating - (slotRatings[slot] || rating))]));
@@ -1183,7 +1197,7 @@ npm<!DOCTYPE html>
         slotPenalties[slot] = penalty;
         slotRatings[slot] = clipRating(rating - penalty, 40, 99);
       });
-      const normalEligibleSlots = LINEUP_SLOTS.filter(slot => slotRatings[slot] >= rating - 8 || slot === primaryAnchorSlot || slot === secondarySlot);
+      const normalEligibleSlots = LINEUP_SLOTS.filter(slot => slotRatings[slot] >= rating - 8 || listedPositions.includes(slot));
       const versatility = applyVersatilityOverrides(
         { ...playerOrRow, attrs, rating, position: primaryAnchorSlot, secondaryPosition: secondarySlot, slotFitInputs: { attrs, badgeBonus } },
         slotRatings, slotPenalties, normalEligibleSlots
@@ -1197,6 +1211,9 @@ npm<!DOCTYPE html>
 
       const position = resolveCsvField(row, ['position_1', 'position1', 'position', 'pos']).toUpperCase() || 'SF';
       const secondaryPosition = resolveCsvField(row, ['position_2', 'position2']).toUpperCase();
+      const listedPositions = [position, secondaryPosition, row.position_3, row.position_4, row.position_5]
+        .map(slot => String(slot || '').toUpperCase())
+        .filter(slot => LINEUP_SLOTS.includes(slot));
       const archetype = (row.archetype || '').trim();
       const attrs = extractPlayerAttributes(row);
       const badgeBonus = computeBadgeBonus(row);
@@ -1211,7 +1228,7 @@ npm<!DOCTYPE html>
       const def_rating = computeDefenseRating(attrs, badgeBonus, positionGroup);
       const net_rating = off_rating - def_rating;
 
-      const canonicalSlots = buildCanonicalSlotRatings({ attrs, badgeBonus, rating, position, secondaryPosition });
+      const canonicalSlots = buildCanonicalSlotRatings({ attrs, badgeBonus, rating, position, secondaryPosition, listedPositions });
       const { slotRatings, slotPenalties, primaryAnchorSlot, eligibleSlots, versatilityProfiles } = canonicalSlots;
 
       const stats = row._seasonStats || {};
@@ -1244,6 +1261,7 @@ npm<!DOCTYPE html>
         team: row.team || '—',
         position,
         secondaryPosition,
+        listedPositions: [...new Set(listedPositions)],
         positionGroup,
         tier,
         isMarquee,
