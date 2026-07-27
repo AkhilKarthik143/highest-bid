@@ -1,0 +1,16 @@
+{
+  "name": "nba-auction-draft",
+  "version": "1.0.0",
+  "description": "NBA auction draft game with live multiplayer rooms via Socket.io",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": ["nba", "socket.io", "auction", "draft"],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.2.1",
+    "socket.io": "^4.8.3"
+  }
+}
