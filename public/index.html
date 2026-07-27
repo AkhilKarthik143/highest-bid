@@ -1119,6 +1119,48 @@ npm<!DOCTYPE html>
       }, {});
     }
 
+    // A player can be eligible for a role without being penalty-free there.
+    // This adds rare, attribute-earned NBA versatility on top of the normal
+    // slot-fit math instead of turning primary/secondary labels into hard caps.
+    function applyVersatilityOverrides(player, slotRatings, slotPenalties, eligibleSlots) {
+      const attrs = player.slotFitInputs?.attrs || player.attrs || {};
+      const get = key => normalizeNumber(attrs[key], 0);
+      const rating = normalizeNumber(player.rating, 0);
+      const profiles = [];
+      const unlocked = new Set(eligibleSlots);
+      const profileUnlocked = new Set();
+      const addProfile = (name, positions) => {
+        profiles.push(name);
+        positions.forEach(slot => { unlocked.add(slot); profileUnlocked.add(slot); });
+      };
+
+      const jumboCreator = rating >= 88 && get('groupPlaymaking') >= 82 && get('ballHandle') >= 78 &&
+        get('passAccuracy') >= 80 && get('strength') >= 72 && get('groupAthleticism') >= 78;
+      const mobileBigWing = rating >= 88 && get('groupInside') >= 80 && get('groupRebounding') >= 74 &&
+        get('groupDefense') >= 82 && get('groupAthleticism') >= 82 && (get('interiorDefense') >= 78 || get('block') >= 70);
+      const bigGuardWing = get('perimeterDefense') >= 80 && get('groupPlaymaking') >= 74 &&
+        get('ballHandle') >= 72 && get('speed') >= 78 && get('groupDefense') >= 78;
+      const comboForward = get('groupOutside') >= 74 && get('groupInside') >= 74 &&
+        get('groupAthleticism') >= 78 && get('strength') >= 70 && get('groupRebounding') >= 68;
+
+      if (jumboCreator) addProfile('Jumbo Creator', ['PG', 'SG', 'SF', 'PF', 'C']);
+      if (mobileBigWing) addProfile('Mobile Big Wing', ['SF', 'PF', 'C']);
+      if (bigGuardWing) addProfile('Big Guard Wing', ['PG', 'SG', 'SF']);
+      if (comboForward) addProfile('Combo Forward', ['SG', 'SF', 'PF']);
+
+      // Flexibility reduces—not erases—the position penalty. Natural slots
+      // retain their zero penalty, while unlocked roles keep 45% of the
+      // original fit penalty so a true specialist still has an advantage.
+      profileUnlocked.forEach(slot => {
+        if (slot === player.position || slot === player.secondaryPosition) return;
+        const normalPenalty = slotPenalties[slot] || 0;
+        const reducedPenalty = Math.max(0, Math.round(normalPenalty * 0.45));
+        slotPenalties[slot] = reducedPenalty;
+        slotRatings[slot] = clipRating(rating - reducedPenalty, 40, 99);
+      });
+      return { eligibleSlots: [...unlocked], versatilityProfiles: profiles };
+    }
+
     // The sole slot-fit authority. Built players retain slotFitInputs so every
     // later placement call uses this same CSV-derived evaluation.
     function buildCanonicalSlotRatings(playerOrRow) {
@@ -1141,8 +1183,12 @@ npm<!DOCTYPE html>
         slotPenalties[slot] = penalty;
         slotRatings[slot] = clipRating(rating - penalty, 40, 99);
       });
-      const eligibleSlots = LINEUP_SLOTS.filter(slot => slotRatings[slot] >= rating - 8 || slot === primaryAnchorSlot || slot === secondarySlot);
-      return { slotRatings, slotPenalties, primaryAnchorSlot, eligibleSlots };
+      const normalEligibleSlots = LINEUP_SLOTS.filter(slot => slotRatings[slot] >= rating - 8 || slot === primaryAnchorSlot || slot === secondarySlot);
+      const versatility = applyVersatilityOverrides(
+        { ...playerOrRow, attrs, rating, position: primaryAnchorSlot, secondaryPosition: secondarySlot, slotFitInputs: { attrs, badgeBonus } },
+        slotRatings, slotPenalties, normalEligibleSlots
+      );
+      return { slotRatings, slotPenalties, primaryAnchorSlot, eligibleSlots: versatility.eligibleSlots, versatilityProfiles: versatility.versatilityProfiles };
     }
 
     function buildPlayer(row) {
@@ -1166,7 +1212,7 @@ npm<!DOCTYPE html>
       const net_rating = off_rating - def_rating;
 
       const canonicalSlots = buildCanonicalSlotRatings({ attrs, badgeBonus, rating, position, secondaryPosition });
-      const { slotRatings, slotPenalties, primaryAnchorSlot, eligibleSlots } = canonicalSlots;
+      const { slotRatings, slotPenalties, primaryAnchorSlot, eligibleSlots, versatilityProfiles } = canonicalSlots;
 
       const stats = row._seasonStats || {};
       const gamesPlayed = normalizeNumber(resolveCsvField(stats, ['gp', 'games_played', 'games', 'g']), 0);
@@ -1211,6 +1257,7 @@ npm<!DOCTYPE html>
         slotFitInputs: { attrs, badgeBonus },
         eligible_positions,
         eligibleSlots: eligible_positions,
+        versatilityProfiles,
         off_rating,
         def_rating,
         net_rating,
