@@ -1,4 +1,5 @@
 const path = require('path');
+const fs = require('fs/promises');
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -13,6 +14,7 @@ const io = new Server(server);
 // remains self-contained. Legacy notebooks and old prototypes stay there too,
 // but only this explicitly named CSV is served to the game.
 const seasonStatsFile = path.join(__dirname, 'public', 'archive', 'nba_player_stats_2026.csv');
+const ratingsFile = path.join(__dirname, 'public', 'current_nba_players.csv');
 app.get('/data/nba_player_stats_2026.csv', (req, res, next) => {
   res.sendFile(seasonStatsFile, err => {
     if (err && !res.headersSent) next(err);
@@ -25,6 +27,127 @@ function normalizePlayerName(name) {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
+}
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [], field = '', quoted = false;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (char === '"') {
+      if (quoted && text[index + 1] === '"') { field += '"'; index++; }
+      else quoted = !quoted;
+    } else if (char === ',' && !quoted) {
+      row.push(field); field = '';
+    } else if ((char === '\n' || char === '\r') && !quoted) {
+      if (char === '\r' && text[index + 1] === '\n') index++;
+      row.push(field); field = '';
+      if (row.some(value => value !== '')) rows.push(row);
+      row = [];
+    } else field += char;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  const [headers = [], ...values] = rows;
+  return values.map(valuesRow => Object.fromEntries(headers.map((header, index) => [header.trim().toLowerCase(), (valuesRow[index] || '').trim()])));
+}
+
+const number = (value, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const round = value => Math.round(value);
+const slots = ['PG', 'SG', 'SF', 'PF', 'C'];
+let serverPlayerCatalogPromise = null;
+
+function slotRatingsFor(player) {
+  const base = player.rating;
+  const position = player.position;
+  const secondary = player.secondaryPosition;
+  return Object.fromEntries(slots.map(slot => {
+    const distance = slot === position ? 0 : slot === secondary ? 2 :
+      Math.min(12, Math.abs(slots.indexOf(slot) - slots.indexOf(position)) * 4 + 2);
+    return [slot, clamp(base - distance, 40, 99)];
+  }));
+}
+
+function buildServerPlayer(row, seasonStats) {
+  const name = row.name;
+  const position = (row.position_1 || 'SF').toUpperCase();
+  if (!name || !slots.includes(position)) return null;
+  const gp = number(seasonStats?.gp);
+  const minutesPerGame = gp ? number(seasonStats.min) / gp : 0;
+  const ppg = gp ? number(seasonStats.pts) / gp : null;
+  const rpg = gp ? number(seasonStats.reb) / gp : null;
+  const apg = gp ? number(seasonStats.ast) / gp : null;
+  const stl = gp ? number(seasonStats.stl) / gp : null;
+  const blk = gp ? number(seasonStats.blk) / gp : null;
+  const rating = round(clamp(
+    number(row.overall, 70) * 0.55 + number(row.group_outside_scoring, 70) * 0.12 +
+    number(row.group_inside_scoring, 70) * 0.11 + number(row.group_playmaking, 70) * 0.10 +
+    number(row.group_defense, 70) * 0.09 + number(row.group_rebounding, 70) * 0.02 +
+    number(row.group_athleticism, 70) * 0.01, 70, 99));
+  const positionGroup = ['PG', 'SG'].includes(position) ? 'guard' : position === 'C' ? 'big' : 'wing';
+  const off = round((number(row.group_outside_scoring, rating) + number(row.group_inside_scoring, rating) + number(row.group_playmaking, rating)) / 3);
+  const def = round((number(row.group_defense, rating) + number(row.interior_defense, rating) + number(row.perimeter_defense, rating)) / 3);
+  const styles = [];
+  if (ppg >= 18) styles.push('Scorer');
+  if (apg >= 6) styles.push('Playmaker');
+  if ((stl || 0) >= 1.3 || (blk || 0) >= 1.3) styles.push('Defender');
+  if (!styles.length) styles.push('Role Player');
+  const player = {
+    id: `${name.toLowerCase().replace(/\s+/g, '-')}-${(row.team || 'team').toLowerCase().replace(/\s+/g, '-')}`,
+    name, team: row.team || '—', position, secondaryPosition: (row.position_2 || '').toUpperCase(), positionGroup,
+    rating, base_ovr: rating, source_ovr: number(row.overall, rating), off_rating: off, def_rating: def,
+    net_rating: off - def, ppg, rpg, apg, stl, blk, fgPct: gp ? number(seasonStats.fg_pct) : null,
+    gamesPlayed: gp, minutesPerGame: round(minutesPerGame * 10) / 10, hasSeasonStats: gp > 0,
+    archetype: row.archetype || '', tier: rating >= 94 ? 'superstar' : rating >= 88 ? 'star' : rating >= 80 ? 'starter' : 'role',
+    styles, starting_price: Math.max(1, round(rating / 25)), league: 'nba'
+  };
+  player.slotRatings = slotRatingsFor(player);
+  player.slotPenalties = Object.fromEntries(slots.map(slot => [slot, Math.max(0, rating - player.slotRatings[slot])]));
+  player.eligibleSlots = slots.filter(slot => player.slotRatings[slot] >= rating - 8);
+  player.eligible_positions = player.eligibleSlots;
+  return player;
+}
+
+async function loadServerPlayerCatalog() {
+  if (serverPlayerCatalogPromise) return serverPlayerCatalogPromise;
+  serverPlayerCatalogPromise = Promise.all([fs.readFile(ratingsFile, 'utf8'), fs.readFile(seasonStatsFile, 'utf8')])
+    .then(([ratingsText, statsText]) => {
+      const statsByName = new Map(parseCsv(statsText).map(row => [normalizePlayerName(row.player), row]));
+      return parseCsv(ratingsText)
+        .map(row => buildServerPlayer(row, statsByName.get(normalizePlayerName(row.name))))
+        .filter(player => player && player.rating >= 70 && player.gamesPlayed >= 25 && player.minutesPerGame >= 12 &&
+          ((player.ppg || 0) >= 5 || ((player.stl || 0) + (player.blk || 0)) >= 2));
+    })
+    .catch(error => { serverPlayerCatalogPromise = null; throw error; });
+  return serverPlayerCatalogPromise;
+}
+
+function shuffle(items) {
+  const copy = [...items];
+  for (let index = copy.length - 1; index > 0; index--) {
+    const next = Math.floor(Math.random() * (index + 1));
+    [copy[index], copy[next]] = [copy[next], copy[index]];
+  }
+  return copy;
+}
+
+async function createServerDraft(room) {
+  if (room.draft) return room.draft;
+  const rosterSize = room.gameMode === 'fullRoster10' ? 10 : 5;
+  const targetSize = room.maxPlayers * rosterSize;
+  const catalog = await loadServerPlayerCatalog();
+  if (catalog.length < targetSize) throw new Error('The server does not have enough eligible NBA players for this room.');
+  const pool = shuffle(catalog).slice(0, targetSize);
+  const teams = room.players.map(player => ({
+    id: player.id, name: player.name, budget: 20, startBudget: 20, roster: [], drafted: [],
+    lineup: { PG: null, SG: null, SF: null, PF: null, C: null }, bench: [], benchLimit: rosterSize === 10 ? 5 : 0
+  }));
+  room.draft = { phase: 'auction', rosterSize, teams, availablePlayers: pool, currentAuctionPlayer: null,
+    highestBid: 0, highestBidderId: null, activeAuctionPlayers: [], currentPlayerId: null,
+    nominationIndex: 0, round: 1, pendingPlacement: null, auctionHistory: [] };
+  startNextAuction(room);
+  broadcastDraft(room);
+  return room.draft;
 }
 
 let espnHeadshotCache = null;
@@ -238,6 +361,10 @@ io.on('connection', socket => {
     if (room.players.length === room.maxPlayers) {
       room.started = true;
       io.to(room.code).emit('room:started', publicRoom(room));
+      createServerDraft(room).catch(error => {
+        console.error('Could not initialize draft', error);
+        io.to(room.code).emit('draft:error', 'Could not build the shared player pool. Please create a new room.');
+      });
     }
   });
 
@@ -262,31 +389,18 @@ io.on('connection', socket => {
     room.started = true;
     callback?.({ ok: true });
     io.to(room.code).emit('room:started', publicRoom(room));
+    createServerDraft(room).catch(error => {
+      console.error('Could not initialize draft', error);
+      io.to(room.code).emit('draft:error', 'Could not build the shared player pool. Please create a new room.');
+    });
   });
 
   socket.on('draft:initialize', (payload, callback) => {
     const room = getRoom(payload?.code);
     if (!room) return callback?.({ ok: false, error: 'Room not found' });
-    if (room.hostId !== socket.id) return callback?.({ ok: false, error: 'Only the host can initialize this draft' });
-    if (!room.started) return callback?.({ ok: false, error: 'Room has not started' });
-    if (room.draft) return callback?.({ ok: true, state: publicDraft(room) });
-    const rosterSize = room.gameMode === 'fullRoster10' ? 10 : 5;
-    const pool = Array.isArray(payload?.pool) ? payload.pool : [];
-    if (pool.length !== room.maxPlayers * rosterSize) return callback?.({ ok: false, error: 'Draft pool size is invalid' });
-    const ids = new Set(pool.map(player => player?.id));
-    if (ids.size !== pool.length || [...ids].some(id => !id)) return callback?.({ ok: false, error: 'Draft pool contains duplicate or invalid players' });
-    const teams = room.players.map(player => ({
-      id: player.id, name: player.name, budget: 20, startBudget: 20, roster: [], drafted: [],
-      lineup: { PG: null, SG: null, SF: null, PF: null, C: null }, bench: [], benchLimit: rosterSize === 10 ? 5 : 0
-    }));
-    room.draft = {
-      phase: 'auction', rosterSize, teams, availablePlayers: [...pool], currentAuctionPlayer: null,
-      highestBid: 0, highestBidderId: null, activeAuctionPlayers: [], currentPlayerId: null,
-      nominationIndex: 0, round: 1, pendingPlacement: null, auctionHistory: []
-    };
-    startNextAuction(room);
-    callback?.({ ok: true, state: publicDraft(room) });
-    broadcastDraft(room);
+    // Kept as a harmless compatibility event for browsers with an older
+    // cached page. Player pools are now always built server-side.
+    callback?.({ ok: false, error: 'The server now initializes the draft pool automatically.' });
   });
 
   socket.on('draft:bid', (payload, callback) => {

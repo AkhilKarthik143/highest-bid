@@ -1626,34 +1626,18 @@ npm<!DOCTYPE html>
           void this.initializeRoomDraft(room);
         });
         this.socket.on('draft:state', state => this.applyOnlineDraftState(state));
+        this.socket.on('draft:error', message => this.showError(message || 'Could not start the shared draft.'));
       }
 
       async initializeRoomDraft(room) {
-        const loaded = await this.ensurePlayersLoaded();
-        if (!loaded) {
-          this.showError('Could not load current_nba_players.csv. Use a local server (Live Server or python -m http.server).');
-          this.showSetup();
-          return;
-        }
         this.roomCode = room.code;
         this.maxPlayers = room.maxPlayers;
         this.gameMode = room.gameMode;
         this.rosterSize = this.gameMode === 'fullRoster10' ? 10 : 5;
-        // The host supplies the already-normalized 2K player objects once;
-        // the server owns all changes after this point.
-        if (room.hostId === this.socket?.id) {
-          const pool = this.buildBalancedPool(this.getPoolSize());
-          if (pool.length !== this.getPoolSize()) {
-            this.showError('Player pool is empty. Check current_nba_players.csv.');
-            return;
-          }
-          this.socket.emit('draft:initialize', { code: room.code, pool }, response => {
-            if (!response?.ok) this.showError(response?.error || 'Could not initialize the shared draft.');
-          });
-        } else {
-          this.showScreen('lobbyScreen');
-          document.getElementById('lobbyStartHint').textContent = 'Host is preparing the shared draft…';
-        }
+        // The server reads the canonical CSVs and creates the exact closed
+        // pool. Every client waits for the same draft:state snapshot.
+        this.showScreen('lobbyScreen');
+        document.getElementById('lobbyStartHint').textContent = 'Building the shared player pool…';
       }
 
       applyOnlineDraftState(state) {
