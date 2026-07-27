@@ -791,7 +791,9 @@ npm<!DOCTYPE html>
   <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
   <script>
     const POSITIONS = ['PG', 'SG', 'SF', 'PF', 'C', 'BN'];
-    // Lobby networking exists, but auction state is not yet server-authoritative.
+    // The cross-device lobby is ready. The auction itself remains local until its
+    // state is moved to the server, so keep those two capabilities separate.
+    const ONLINE_LOBBY_ENABLED = true;
     const ONLINE_DRAFT_ENABLED = false;
 
     function normalizeHeader(header) {
@@ -1562,7 +1564,7 @@ npm<!DOCTYPE html>
         });
         document.querySelectorAll('[data-mode]').forEach(btn => {
           btn.addEventListener('click', () => {
-            if (!ONLINE_DRAFT_ENABLED && btn.dataset.mode !== 'same') return;
+            if (!ONLINE_LOBBY_ENABLED && btn.dataset.mode !== 'same') return;
             document.querySelectorAll('[data-mode]').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
             this.mode = btn.dataset.mode;
@@ -1571,14 +1573,14 @@ npm<!DOCTYPE html>
         });
         const params = new URLSearchParams(window.location.search);
         const requestedRoom = params.get('room');
-        if (requestedRoom && ONLINE_DRAFT_ENABLED) {
+        if (requestedRoom && ONLINE_LOBBY_ENABLED) {
           this.mode = 'join';
           document.querySelectorAll('[data-mode]').forEach(b => b.classList.remove('active'));
           document.querySelector('[data-mode="join"]').classList.add('active');
           document.getElementById('roomCodeInput').value = requestedRoom.toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 6);
         }
         this.updateFlowControls();
-        if (ONLINE_DRAFT_ENABLED) this.connectSocket();
+        if (ONLINE_LOBBY_ENABLED) this.connectSocket();
         await this.ensurePlayersLoaded();
       }
 
@@ -1651,7 +1653,7 @@ npm<!DOCTYPE html>
       }
 
       updateFlowControls() {
-        if (!ONLINE_DRAFT_ENABLED && this.mode !== 'same') this.mode = 'same';
+        if (!ONLINE_LOBBY_ENABLED && this.mode !== 'same') this.mode = 'same';
         const joinPanel = document.getElementById('joinPanel');
         const settingsPanel = document.getElementById('settingsPanel');
         const startBtn = document.getElementById('startBtn');
