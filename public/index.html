@@ -807,7 +807,7 @@ npm<!DOCTYPE html>
     // The cross-device lobby is ready. The auction itself remains local until its
     // state is moved to the server, so keep those two capabilities separate.
     const ONLINE_LOBBY_ENABLED = true;
-    const ONLINE_DRAFT_ENABLED = false;
+    const ONLINE_DRAFT_ENABLED = true;
 
     function normalizeHeader(header) {
       return (header || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
@@ -1625,44 +1625,64 @@ npm<!DOCTYPE html>
           this.room = room;
           void this.initializeRoomDraft(room);
         });
+        this.socket.on('draft:state', state => this.applyOnlineDraftState(state));
       }
 
       async initializeRoomDraft(room) {
-        if (!ONLINE_DRAFT_ENABLED) {
-          this.room = room;
-          this.showError('Online live drafting is not fully synchronized yet. Use Same Computer mode for full gameplay.');
-          this.renderLobby(room);
-          this.showScreen('lobbyScreen');
-          return;
-        }
         const loaded = await this.ensurePlayersLoaded();
         if (!loaded) {
           this.showError('Could not load current_nba_players.csv. Use a local server (Live Server or python -m http.server).');
           this.showSetup();
           return;
         }
+        this.roomCode = room.code;
         this.maxPlayers = room.maxPlayers;
         this.gameMode = room.gameMode;
         this.rosterSize = this.gameMode === 'fullRoster10' ? 10 : 5;
-        this.players = room.players.map(player => createEmptyTeam(player.id, player.name, this.rosterSize));
-        this.roomCode = room.code;
-        this.availablePlayers = this.buildBalancedPool(this.getPoolSize());
-        if (!this.availablePlayers.length) {
-          this.showError('Player pool is empty. Check current_nba_players.csv.');
-          this.showSetup();
+        // The host supplies the already-normalized 2K player objects once;
+        // the server owns all changes after this point.
+        if (room.hostId === this.socket?.id) {
+          const pool = this.buildBalancedPool(this.getPoolSize());
+          if (pool.length !== this.getPoolSize()) {
+            this.showError('Player pool is empty. Check current_nba_players.csv.');
+            return;
+          }
+          this.socket.emit('draft:initialize', { code: room.code, pool }, response => {
+            if (!response?.ok) this.showError(response?.error || 'Could not initialize the shared draft.');
+          });
+        } else {
+          this.showScreen('lobbyScreen');
+          document.getElementById('lobbyStartHint').textContent = 'Host is preparing the shared draft…';
+        }
+      }
+
+      applyOnlineDraftState(state) {
+        if (!state || this.mode === 'same') return;
+        this.rosterSize = state.rosterSize;
+        this.players = state.teams || [];
+        this.availablePlayers = state.availablePlayers || [];
+        this.currentAuctionPlayer = state.currentAuctionPlayer || null;
+        this.highestBid = state.highestBid || 0;
+        this.highestBidder = this.players.find(team => team.id === state.highestBidderId) || null;
+        this.activeAuctionPlayers = state.activeAuctionPlayers || [];
+        this.currentPlayer = this.players.find(team => team.id === state.currentPlayerId) || null;
+        this.nominationIndex = state.nominationIndex;
+        this.round = state.round || 1;
+        this.pendingPlacement = state.pendingPlacement || null;
+        this.auctionHistory = state.auctionHistory || [];
+        if (state.phase === 'complete') {
+          void this.endGame();
           return;
         }
-        this.round = 1;
-        this.nominationIndex = 0;
-        this.highestBid = 0;
-        this.highestBidder = null;
-        if (!this.startNextAuction()) {
-          this.showError('Could not start the auction.');
-          this.showSetup();
-          return;
-        }
-        this.passCount = 0;
         this.showScreen('draftScreen');
+        this.updateDraftUI();
+        if (state.phase === 'placement' && state.pendingPlacement?.teamId === this.socket?.id) {
+          const team = this.players.find(item => item.id === state.pendingPlacement.teamId);
+          const player = team?.drafted.find(item => item.id === state.pendingPlacement.playerId);
+          if (team && player && !document.getElementById('placementOverlay').classList.contains('active')) this.openPlacementModal(team, player);
+        } else {
+          document.getElementById('placementOverlay').classList.remove('active');
+        }
       }
 
       updateFlowControls() {
@@ -2131,6 +2151,15 @@ npm<!DOCTYPE html>
       }
 
       finalizePlacement(teamId, player, slot) {
+        if (this.mode !== 'same') {
+          this.socket?.emit('draft:place', { code: this.roomCode, slot }, response => {
+            if (!response?.ok) {
+              const subtitle = document.getElementById('placementSubtitle');
+              subtitle.textContent = response?.error || 'Placement could not be saved.';
+            }
+          });
+          return;
+        }
         const team = this.players.find(t => t.id === teamId);
         if (!team) return;
         const result = this.placePlayerInSlot(team, player, slot);
@@ -2189,6 +2218,12 @@ npm<!DOCTYPE html>
         const cap = this.maxBid(this.currentPlayer);
         if (bid > cap) { this.showBidError(`Your maximum legal bid is $${cap}; the rest is reserved for open slots.`); return; }
         if (bid <= this.highestBid) { this.showBidError(`Bid at least $${this.highestBid + 1}.`); return; }
+        if (this.mode !== 'same') {
+          this.socket?.emit('draft:bid', { code: this.roomCode, bid }, response => {
+            if (!response?.ok) this.showBidError(response?.error || 'Bid was not accepted.');
+          });
+          return;
+        }
         this.showBidError('');
         this.highestBid = bid;
         this.highestBidder = this.currentPlayer;
@@ -2214,6 +2249,12 @@ npm<!DOCTYPE html>
 
       fold() {
         if (!this.currentPlayer) return;
+        if (this.mode !== 'same') {
+          this.socket?.emit('draft:fold', { code: this.roomCode }, response => {
+            if (!response?.ok) this.showBidError(response?.error || 'Fold was not accepted.');
+          });
+          return;
+        }
         const removedId = this.currentPlayer.id;
         const removedIndex = this.activeAuctionPlayers.indexOf(removedId);
         this.activeAuctionPlayers = this.activeAuctionPlayers.filter(id => id !== removedId);
@@ -2384,8 +2425,9 @@ npm<!DOCTYPE html>
           const value = current <= market ? 'bargain' : current <= market + 2 ? 'fair value' : 'premium price';
           document.getElementById('fitPreview').innerHTML = `<strong>Best fit:</strong> <b>${bestSlot}</b> at ${bestRating}${penalty ? ` (−${penalty})` : ''} · Market ${market} · <b>${value}</b> for ${this.currentPlayer.name}.`;
         }
-        document.getElementById('bidBtn').disabled = this.currentPlayer.budget <= 0 || cap < nextLegalBid;
-        document.getElementById('foldBtn').disabled = false;
+        const isMyOnlineTurn = this.mode === 'same' || this.currentPlayer?.id === this.socket?.id;
+        document.getElementById('bidBtn').disabled = !isMyOnlineTurn || this.currentPlayer.budget <= 0 || cap < nextLegalBid;
+        document.getElementById('foldBtn').disabled = !isMyOnlineTurn;
       }
 
       renderDraftLog() {
