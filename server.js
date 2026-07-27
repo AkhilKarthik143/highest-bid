@@ -284,15 +284,53 @@ function eligibleSlotsFor(player) {
   return slots.filter(slot => slot === primary || slot === secondary);
 }
 
+function calculateChemistry(drafted) {
+  if (!drafted?.length) return 50;
+  const tags = drafted.flatMap(player => player.styles || []);
+  let score = 50 + tags.length * 2;
+  for (let index = 0; index < tags.length; index++) {
+    for (let next = index + 1; next < tags.length; next++) {
+      if (tags[index] === tags[next]) score += 4;
+      if (['Scorer', 'Playmaker'].includes(tags[index]) && ['Scorer', 'Playmaker'].includes(tags[next])) score += 3;
+    }
+  }
+  return clamp(score, 0, 100);
+}
+
+function placementScore(team) {
+  const starters = Object.values(team.lineup).filter(Boolean);
+  const ratings = starters.map(player => Number(player.slotRatings?.[player.slot] ?? player.rating ?? 0));
+  const starterScore = ratings.length ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length : 0;
+  const sorted = [...ratings].sort((a, b) => b - a);
+  const starPowerScore = sorted.length >= 2 ? sorted[0] * 0.65 + sorted[1] * 0.35 : (sorted[0] || 0);
+  const penalty = starters.reduce((sum, player) => sum + Math.max(0, Number(player.rating || 0) - Number(player.slotRatings?.[player.slot] ?? player.rating ?? 0)), 0);
+  const fitScore = Math.max(40, 100 - penalty * 3.5 + (calculateChemistry(team.drafted) - 50) * 0.4);
+  const missingSlots = slots.filter(slot => !team.lineup[slot]).length;
+  const ratingSpread = sorted.length ? sorted[0] - sorted[sorted.length - 1] : 0;
+  const balanceScore = Math.max(30, 100 - missingSlots * 25 - ratingSpread * 0.8);
+  const benchRatings = (team.bench || []).map(player => Number(player.rating || 0)).sort((a, b) => b - a);
+  const weights = [0.5, 0.3, 0.2, 0.12, 0.08];
+  const totalWeight = benchRatings.reduce((sum, _, index) => sum + (weights[index] || 0.05), 0);
+  const benchDepthScore = benchRatings.length
+    ? benchRatings.reduce((sum, value, index) => sum + value * (weights[index] || 0.05), 0) / totalWeight
+    : 50;
+  return starterScore * 0.45 + fitScore * 0.25 + balanceScore * 0.15 + benchDepthScore * 0.10 + starPowerScore * 0.05;
+}
+
 function moveDisplacedPlayer(team, player, excludedSlot) {
   // Reposition a bumped player into their best open eligible slot before
   // consuming a bench spot, matching same-device placement behavior.
   const openEligibleSlots = eligibleSlotsFor(player)
     .filter(slot => slot !== excludedSlot && !team.lineup[slot]);
   if (openEligibleSlots.length) {
-    const bestSlot = openEligibleSlots.sort((a, b) =>
-      Number(player.slotRatings?.[b] || player.rating || 0) - Number(player.slotRatings?.[a] || player.rating || 0)
-    )[0];
+    let bestSlot = openEligibleSlots[0];
+    let bestScore = -Infinity;
+    openEligibleSlots.forEach(slot => {
+      team.lineup[slot] = { ...player, slot };
+      const score = placementScore(team);
+      delete team.lineup[slot];
+      if (score > bestScore) { bestScore = score; bestSlot = slot; }
+    });
     team.lineup[bestSlot] = { ...player, slot: bestSlot };
     return { ok: true, action: `moved-to-${bestSlot}` };
   }
@@ -468,7 +506,10 @@ io.on('connection', socket => {
       if (!draft.highestBidderId && draft.activeAuctionPlayers.length === 1) draft.highestBidderId = null;
       resolveAuction(room);
     } else {
-      draft.currentPlayerId = draft.activeAuctionPlayers[currentIndex % draft.activeAuctionPlayers.length];
+      // Mirror nextAuctionTurn() in the original index: reset to the removed
+      // index, then advance once to the next active bidder.
+      const baseIndex = currentIndex >= draft.activeAuctionPlayers.length ? 0 : currentIndex;
+      draft.currentPlayerId = draft.activeAuctionPlayers[(baseIndex + 1) % draft.activeAuctionPlayers.length];
     }
     callback?.({ ok: true });
     broadcastDraft(room);
