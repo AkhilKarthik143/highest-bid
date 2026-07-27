@@ -129,6 +129,7 @@ npm<!DOCTYPE html>
     .action-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .btn-action { padding: 12px 16px; border: none; color: white; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; }
     .btn-action:disabled { opacity: 0.45; cursor: not-allowed; }
+    #startFromLobbyBtn:disabled { opacity: 0.48; cursor: not-allowed; pointer-events: none; background: #263243; color: #9aa7b9; border: 1px solid #3b4b61; box-shadow: none; }
     .btn-bid { background: var(--accent-pink); }
     .btn-fold { background: #e2e8f0; color: var(--text-primary); border: 1px solid var(--panel-border); }
     .overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: none; justify-content: center; align-items: center; z-index: 100; }
@@ -1846,14 +1847,16 @@ npm<!DOCTYPE html>
         const isHost = room.hostId === (this.socket?.id || '');
         const enoughPlayers = room.players.length >= 2;
         const everyoneReady = room.players.every(player => player.ready || player.isHost);
-        startButton.disabled = !isHost || !enoughPlayers || !everyoneReady;
+        const startBlocked = !isHost || !enoughPlayers || !everyoneReady;
+        startButton.disabled = startBlocked;
+        startButton.setAttribute('aria-disabled', String(startBlocked));
         document.getElementById('lobbyStartHint').textContent = !isHost
           ? 'Waiting for the host to start.'
           : !enoughPlayers
-            ? 'At least two players are required to start.'
-            : !everyoneReady
-              ? 'Waiting for every player to mark ready.'
-              : 'Room ready. Start the draft when everyone is set.';
+            ? 'A second player must join before the draft can start.'
+          : !everyoneReady
+            ? 'All non-host players must press Ready before the draft can start.'
+            : 'Room ready. Start the draft when everyone is set.';
       }
 
       startRoomDraft() {
