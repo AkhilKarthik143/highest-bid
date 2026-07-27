@@ -241,7 +241,8 @@ function publicDraft(room) {
     round: draft.round,
     pendingPlacement: draft.pendingPlacement,
     auctionHistory: draft.auctionHistory,
-    lastPlacement: draft.lastPlacement || null
+    lastPlacement: draft.lastPlacement || null,
+    simulationSeed: draft.simulationSeed || null
   };
 }
 
@@ -344,21 +345,21 @@ function moveDisplacedPlayer(team, player, excludedSlot) {
 function startNextAuction(room) {
   const draft = room.draft;
   if (draft.nominationIndex === -1 || !draft.availablePlayers.length) {
-    draft.phase = 'complete';
+    completeDraft(draft);
     return;
   }
   draft.highestBid = 0;
   draft.highestBidderId = null;
   draft.currentAuctionPlayer = draft.availablePlayers.shift() || null;
   if (!draft.currentAuctionPlayer) {
-    draft.phase = 'complete';
+    completeDraft(draft);
     return;
   }
   draft.activeAuctionPlayers = draft.teams
     .filter(team => team.drafted.length < draft.rosterSize && team.budget >= 1)
     .map(team => team.id);
   if (!draft.activeAuctionPlayers.length) {
-    draft.phase = 'complete';
+    completeDraft(draft);
     return;
   }
   const nominator = draft.teams[draft.nominationIndex];
@@ -366,6 +367,11 @@ function startNextAuction(room) {
     ? nominator.id
     : draft.activeAuctionPlayers[0];
   draft.phase = 'auction';
+}
+
+function completeDraft(draft) {
+  draft.phase = 'complete';
+  if (!draft.simulationSeed) draft.simulationSeed = Math.floor(Math.random() * 0x7fffffff) + 1;
 }
 
 function resolveAuction(room) {
@@ -545,7 +551,7 @@ io.on('connection', socket => {
     draft.pendingPlacement = null;
     draft.nominationIndex = nextEligibleNominator(draft, draft.nominationIndex + 1);
     draft.round += 1;
-    if (draft.teams.every(item => item.drafted.length >= draft.rosterSize)) draft.phase = 'complete';
+    if (draft.teams.every(item => item.drafted.length >= draft.rosterSize)) completeDraft(draft);
     else startNextAuction(room);
     callback?.({ ok: true });
     broadcastDraft(room);

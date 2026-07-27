@@ -1696,7 +1696,7 @@ npm<!DOCTYPE html>
           this._lastOnlinePlacementKey = placementKey;
         }
         if (state.phase === 'complete') {
-          void this.endGame();
+          void this.endGame(state.simulationSeed);
           return;
         }
         this.showScreen('draftScreen');
@@ -2671,8 +2671,8 @@ npm<!DOCTYPE html>
         return startBudget - team.budget;
       }
 
-      simulateGame(summaryA, summaryB, gameNumber) {
-        const noise = (range) => (Math.random() - Math.random()) * range;
+      simulateGame(summaryA, summaryB, gameNumber, random = Math.random) {
+        const noise = (range) => (random() - random()) * range;
         const lateSeries = Math.max(0, gameNumber - 3);
         const paceBase = 96 + ((summaryA.shotCreation + summaryB.shotCreation) - 140) * 0.02 + noise(5);
         const possessions = Math.round(Math.max(92, Math.min(105, paceBase + noise(4))));
@@ -2698,8 +2698,8 @@ npm<!DOCTYPE html>
         const lineB = makeLine(summaryB, summaryA);
         if (lineA.score === lineB.score) {
           // Overtime stays rare but ensures every series game has a winner.
-          if (Math.random() >= 0.5) lineA.score += 2 + Math.floor(Math.random() * 5);
-          else lineB.score += 2 + Math.floor(Math.random() * 5);
+          if (random() >= 0.5) lineA.score += 2 + Math.floor(random() * 5);
+          else lineB.score += 2 + Math.floor(random() * 5);
         }
         if (Math.abs(lineA.score - lineB.score) <= 8) {
           const clutchA = (summaryA.starPowerScore - summaryB.starPowerScore) * 0.03 + (summaryA.passing - summaryB.passing) * 0.01;
@@ -2729,16 +2729,29 @@ npm<!DOCTYPE html>
         };
       }
 
-      simulateSeries(teamA, teamB) {
+      simulateSeries(teamA, teamB, seed = null) {
         const summaryA = this.computeTeamSummary(teamA);
         const summaryB = this.computeTeamSummary(teamB);
+        // A room-wide seed makes every browser produce the same existing
+        // simulation result without changing the simulation model itself.
+        let random = Math.random;
+        if (Number.isInteger(seed)) {
+          let state = seed >>> 0;
+          random = () => {
+            state = (state + 0x6D2B79F5) >>> 0;
+            let value = state;
+            value = Math.imul(value ^ (value >>> 15), value | 1);
+            value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+            return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+          };
+        }
 
         const games = [];
         let winsA = 0;
         let winsB = 0;
         let gameNumber = 1;
         while (winsA < 4 && winsB < 4 && gameNumber <= 7) {
-          const game = this.simulateGame(summaryA, summaryB, gameNumber);
+          const game = this.simulateGame(summaryA, summaryB, gameNumber, random);
           if (game.winner === 'A') winsA++; else winsB++;
           games.push(game);
           gameNumber++;
@@ -2838,7 +2851,7 @@ npm<!DOCTYPE html>
         }).join('') || '<tr><td colspan="5">—</td></tr>';
       }
 
-      async endGame() {
+      async endGame(simulationSeed = null) {
         // Rank all teams by strength; the top 2 play the head-to-head series
         // that gets the full "Highest Bid" treatment. Anyone else (3+ player
         // games) shows up in a compact standings list underneath.
@@ -2850,7 +2863,7 @@ npm<!DOCTYPE html>
 
         const teamA = ranked[0].team;
         const teamB = ranked[1] ? ranked[1].team : ranked[0].team;
-        const result = this.simulateSeries(teamA, teamB);
+        const result = this.simulateSeries(teamA, teamB, simulationSeed);
         const winnerTeam = result.seriesWinner === 'A' ? teamA : teamB;
         const winnerIsA = result.seriesWinner === 'A';
 
