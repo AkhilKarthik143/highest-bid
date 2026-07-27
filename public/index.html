@@ -1669,6 +1669,14 @@ npm<!DOCTYPE html>
         this.round = state.round || 1;
         this.pendingPlacement = state.pendingPlacement || null;
         this.auctionHistory = (state.auctionHistory || []).map(entry => ({ ...entry, player: hydratePlayer(entry.player) }));
+        const placement = state.lastPlacement;
+        const placementKey = placement ? `${placement.playerId}:${placement.slot}:${placement.action}:${state.round}` : '';
+        if (placement && placementKey !== this._lastOnlinePlacementKey) {
+          const team = this.players.find(item => item.id === placement.teamId);
+          const player = team?.drafted.find(item => item.id === placement.playerId);
+          if (player) this.showDraftMessage(this.formatPlacementMessage(player, placement.slot, placement.action));
+          this._lastOnlinePlacementKey = placementKey;
+        }
         if (state.phase === 'complete') {
           void this.endGame();
           return;

@@ -144,7 +144,7 @@ async function createServerDraft(room) {
   }));
   room.draft = { phase: 'auction', rosterSize, teams, availablePlayers: pool, currentAuctionPlayer: null,
     highestBid: 0, highestBidderId: null, activeAuctionPlayers: [], currentPlayerId: null,
-    nominationIndex: 0, round: 1, pendingPlacement: null, auctionHistory: [] };
+    nominationIndex: 0, round: 1, pendingPlacement: null, auctionHistory: [], lastPlacement: null };
   startNextAuction(room);
   broadcastDraft(room);
   return room.draft;
@@ -240,7 +240,8 @@ function publicDraft(room) {
     nominationIndex: draft.nominationIndex,
     round: draft.round,
     pendingPlacement: draft.pendingPlacement,
-    auctionHistory: draft.auctionHistory
+    auctionHistory: draft.auctionHistory,
+    lastPlacement: draft.lastPlacement || null
   };
 }
 
@@ -273,6 +274,33 @@ function nextEligibleNominator(draft, startIndex) {
     if (team.drafted.length < draft.rosterSize && team.budget >= 1) return index;
   }
   return -1;
+}
+
+function eligibleSlotsFor(player) {
+  const listed = player?.eligibleSlots || player?.eligible_positions;
+  if (Array.isArray(listed) && listed.length) return listed.filter(slot => slots.includes(slot));
+  const primary = String(player?.position || '').toUpperCase();
+  const secondary = String(player?.secondaryPosition || '').toUpperCase();
+  return slots.filter(slot => slot === primary || slot === secondary);
+}
+
+function moveDisplacedPlayer(team, player, excludedSlot) {
+  // Reposition a bumped player into their best open eligible slot before
+  // consuming a bench spot, matching same-device placement behavior.
+  const openEligibleSlots = eligibleSlotsFor(player)
+    .filter(slot => slot !== excludedSlot && !team.lineup[slot]);
+  if (openEligibleSlots.length) {
+    const bestSlot = openEligibleSlots.sort((a, b) =>
+      Number(player.slotRatings?.[b] || player.rating || 0) - Number(player.slotRatings?.[a] || player.rating || 0)
+    )[0];
+    team.lineup[bestSlot] = { ...player, slot: bestSlot };
+    return { ok: true, action: `moved-to-${bestSlot}` };
+  }
+  if (team.bench.length < team.benchLimit) {
+    team.bench.push({ ...player, slot: 'BN' });
+    return { ok: true, action: 'benched' };
+  }
+  return { ok: false, reason: 'No valid open slot and bench is full' };
 }
 
 function startNextAuction(room) {
@@ -452,13 +480,19 @@ io.on('connection', socket => {
     if (slot === 'BN') {
       if (team.bench.length >= team.benchLimit) return callback?.({ ok: false, error: 'Bench is full' });
       team.bench.push({ ...player, slot: 'BN' });
+      draft.lastPlacement = { teamId: team.id, playerId: player.id, slot, action: 'benched' };
     } else {
       const displaced = team.lineup[slot];
-      if (displaced) {
-        if (team.bench.length >= team.benchLimit) return callback?.({ ok: false, error: 'That slot is occupied and your bench is full' });
-        team.bench.push({ ...displaced, slot: 'BN' });
+      // Do not overwrite the existing player until we know their move is
+      // valid. This makes failed bumps fully atomic.
+      if (displaced) delete team.lineup[slot];
+      const reposition = displaced ? moveDisplacedPlayer(team, displaced, slot) : { ok: true, action: `placed-to-${slot}` };
+      if (!reposition.ok) {
+        if (displaced) team.lineup[slot] = displaced;
+        return callback?.({ ok: false, error: reposition.reason });
       }
       team.lineup[slot] = { ...player, slot };
+      draft.lastPlacement = { teamId: team.id, playerId: player.id, slot, action: reposition.action };
     }
     draft.pendingPlacement = null;
     draft.nominationIndex = nextEligibleNominator(draft, draft.nominationIndex + 1);
