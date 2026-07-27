@@ -475,6 +475,16 @@ npm<!DOCTYPE html>
     .mode-card:hover { transform:none; background:var(--surface-2); box-shadow:none; }
     .mode-card.active { border-color:var(--accent); background:rgba(255,104,74,.08); box-shadow:inset 3px 0 0 var(--accent); }
     .mode-icon { border-radius:2px; width:36px; height:36px; background:#222b39; font-size:.9rem; }
+    /* Mode colors communicate how the room will be played, without changing the shared layout. */
+    .mode-card[data-mode="same"] { border-left:3px solid #3d8ee8; }
+    .mode-card[data-mode="same"] .mode-icon { background:#173553; color:#9dceff; }
+    .mode-card[data-mode="same"].active { border-color:#3d8ee8; background:rgba(61,142,232,.10); box-shadow:inset 3px 0 0 #3d8ee8; }
+    .mode-card[data-mode="online"] { border-left:3px solid #39ae73; }
+    .mode-card[data-mode="online"] .mode-icon { background:#163a2b; color:#91e4b8; }
+    .mode-card[data-mode="online"].active { border-color:#39ae73; background:rgba(57,174,115,.10); box-shadow:inset 3px 0 0 #39ae73; }
+    .mode-card[data-mode="join"] { border-left:3px solid #d9a641; }
+    .mode-card[data-mode="join"] .mode-icon { background:#403116; color:#f4cc72; }
+    .mode-card[data-mode="join"].active { border-color:#d9a641; background:rgba(217,166,65,.10); box-shadow:inset 3px 0 0 #d9a641; }
     .setup-card { padding:18px; border-radius:3px; }
     .room-code-badge { background:var(--surface-2); border-color:var(--line); border-radius:3px; color:var(--ink); font-family:var(--mono); }
     .draft-layout { grid-template-columns:300px minmax(0,1fr); gap:24px; }
