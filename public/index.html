@@ -1630,14 +1630,32 @@ npm<!DOCTYPE html>
       }
 
       async initializeRoomDraft(room) {
+        const loaded = await this.ensurePlayersLoaded();
+        if (!loaded) {
+          this.showError('Could not load the NBA player data needed to initialize this room.');
+          this.showSetup();
+          return;
+        }
         this.roomCode = room.code;
         this.maxPlayers = room.maxPlayers;
         this.gameMode = room.gameMode;
         this.rosterSize = this.gameMode === 'fullRoster10' ? 10 : 5;
-        // The server reads the canonical CSVs and creates the exact closed
-        // pool. Every client waits for the same draft:state snapshot.
-        this.showScreen('lobbyScreen');
-        document.getElementById('lobbyStartHint').textContent = 'Building the shared player pool…';
+        // Keep the exact same canonical player builder and balanced pool used
+        // in Same Computer mode. The server records this one pool and becomes
+        // authoritative for every auction action after initialization.
+        if (room.hostId === this.socket?.id) {
+          const pool = this.buildBalancedPool(this.getPoolSize());
+          if (pool.length !== this.getPoolSize()) {
+            this.showError('Player pool is empty. Check current_nba_players.csv.');
+            return;
+          }
+          this.socket.emit('draft:initialize', { code: room.code, pool }, response => {
+            if (!response?.ok) this.showError(response?.error || 'Could not initialize the shared draft.');
+          });
+        } else {
+          this.showScreen('lobbyScreen');
+          document.getElementById('lobbyStartHint').textContent = 'Host is building the shared player pool…';
+        }
       }
 
       applyOnlineDraftState(state) {

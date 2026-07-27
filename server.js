@@ -389,10 +389,6 @@ io.on('connection', socket => {
     if (room.players.length === room.maxPlayers) {
       room.started = true;
       io.to(room.code).emit('room:started', publicRoom(room));
-      createServerDraft(room).catch(error => {
-        console.error('Could not initialize draft', error);
-        io.to(room.code).emit('draft:error', 'Could not build the shared player pool. Please create a new room.');
-      });
     }
   });
 
@@ -417,18 +413,29 @@ io.on('connection', socket => {
     room.started = true;
     callback?.({ ok: true });
     io.to(room.code).emit('room:started', publicRoom(room));
-    createServerDraft(room).catch(error => {
-      console.error('Could not initialize draft', error);
-      io.to(room.code).emit('draft:error', 'Could not build the shared player pool. Please create a new room.');
-    });
   });
 
   socket.on('draft:initialize', (payload, callback) => {
     const room = getRoom(payload?.code);
     if (!room) return callback?.({ ok: false, error: 'Room not found' });
-    // Kept as a harmless compatibility event for browsers with an older
-    // cached page. Player pools are now always built server-side.
-    callback?.({ ok: false, error: 'The server now initializes the draft pool automatically.' });
+    if (room.hostId !== socket.id) return callback?.({ ok: false, error: 'Only the host can initialize this draft' });
+    if (!room.started) return callback?.({ ok: false, error: 'Room has not started' });
+    if (room.draft) return callback?.({ ok: true, state: publicDraft(room) });
+    const rosterSize = room.gameMode === 'fullRoster10' ? 10 : 5;
+    const pool = Array.isArray(payload?.pool) ? payload.pool : [];
+    if (pool.length !== room.maxPlayers * rosterSize) return callback?.({ ok: false, error: 'Draft pool size is invalid' });
+    const ids = new Set(pool.map(player => player?.id));
+    if (ids.size !== pool.length || [...ids].some(id => !id)) return callback?.({ ok: false, error: 'Draft pool contains duplicate or invalid players' });
+    const teams = room.players.map(player => ({
+      id: player.id, name: player.name, budget: 20, startBudget: 20, roster: [], drafted: [],
+      lineup: { PG: null, SG: null, SF: null, PF: null, C: null }, bench: [], benchLimit: rosterSize === 10 ? 5 : 0
+    }));
+    room.draft = { phase: 'auction', rosterSize, teams, availablePlayers: pool, currentAuctionPlayer: null,
+      highestBid: 0, highestBidderId: null, activeAuctionPlayers: [], currentPlayerId: null,
+      nominationIndex: 0, round: 1, pendingPlacement: null, auctionHistory: [], lastPlacement: null };
+    startNextAuction(room);
+    callback?.({ ok: true, state: publicDraft(room) });
+    broadcastDraft(room);
   });
 
   socket.on('draft:bid', (payload, callback) => {
