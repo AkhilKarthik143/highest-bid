@@ -2183,32 +2183,32 @@ npm<!DOCTYPE html>
         return { ok: true, action: 'benched' };
       }
 
-      tryAutoPlaceDisplacedPlayer(team, player, excludedSlot) {
-        // Pick the relocation that leaves the *whole* lineup strongest, rather
-        // than simply putting the displaced player in their highest raw slot.
-        const eligibleSlots = new Set(this.getEligibleSlots(player));
-        const openSlots = LINEUP_SLOTS.filter(slot => slot !== excludedSlot && !team.lineup[slot] && eligibleSlots.has(slot));
-        if (!openSlots.length) {
-          return { ok: false };
+      tryRehomePlayer(team, player, blockedSlot = null, visited = new Set()) {
+        // A bump may need more than one move: Bane can slide to SF only after
+        // that wing moves to an open PF. Keep the chain safe and deterministic.
+        if (visited.has(player.id)) return { ok: false };
+        const nextVisited = new Set(visited);
+        nextVisited.add(player.id);
+        const eligible = this.getEligibleSlots(player)
+          .filter(slot => slot !== blockedSlot)
+          .sort((a, b) => (player.slotRatings?.[b] || 0) - (player.slotRatings?.[a] || 0));
+
+        const openSlot = eligible.find(slot => !team.lineup[slot]);
+        if (openSlot) {
+          team.lineup[openSlot] = { ...player, slot: openSlot };
+          return { ok: true, action: `moved-to-${openSlot}` };
         }
-        const scoreSummary = (summary) => (
-          summary.starterScore * 0.45 + summary.fitScore * 0.25 +
-          summary.balanceScore * 0.15 + summary.benchDepthScore * 0.10 +
-          summary.starPowerScore * 0.05
-        );
-        let bestSlot = openSlots[0];
-        let bestScore = -Infinity;
-        openSlots.forEach(slot => {
-          team.lineup[slot] = { ...player, slot };
-          const score = scoreSummary(this.computeTeamSummary(team));
-          delete team.lineup[slot];
-          if (score > bestScore) {
-            bestScore = score;
-            bestSlot = slot;
+
+        for (const slot of eligible) {
+          const occupant = team.lineup[slot];
+          if (!occupant || nextVisited.has(occupant.id)) continue;
+          const moved = this.tryRehomePlayer(team, occupant, slot, nextVisited);
+          if (moved.ok) {
+            team.lineup[slot] = { ...player, slot };
+            return { ok: true, action: `bumped-to-${slot}` };
           }
-        });
-        team.lineup[bestSlot] = { ...player, slot: bestSlot };
-        return { ok: true, action: `moved-to-${bestSlot}` };
+        }
+        return this.benchPlayer(team, player);
       }
 
       placePlayerInSlot(team, newPlayer, slot) {
@@ -2222,7 +2222,7 @@ npm<!DOCTYPE html>
           return { ok: true, action: `placed-to-${slot}` };
         }
 
-        const moved = this.tryAutoPlaceDisplacedPlayer(team, displaced, slot);
+        const moved = this.tryRehomePlayer(team, displaced, slot);
         if (moved.ok) {
           return moved;
         }
@@ -2305,6 +2305,9 @@ npm<!DOCTYPE html>
         if (action?.startsWith('moved-to-')) {
           const movedSlot = action.replace('moved-to-', '');
           return `${player.name} placed at ${slot}. Displaced player moved to ${movedSlot}.`;
+        }
+        if (action?.startsWith('bumped-to-')) {
+          return `${player.name} placed at ${slot}. The lineup was reshuffled to make room.`;
         }
         return `${player.name} placed at ${slot}.`;
       }

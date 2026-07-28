@@ -318,23 +318,32 @@ function placementScore(team) {
   return starterScore * 0.45 + fitScore * 0.25 + balanceScore * 0.15 + benchDepthScore * 0.10 + starPowerScore * 0.05;
 }
 
-function moveDisplacedPlayer(team, player, excludedSlot) {
-  // Reposition a bumped player into their best open eligible slot before
-  // consuming a bench spot, matching same-device placement behavior.
-  const openEligibleSlots = eligibleSlotsFor(player)
-    .filter(slot => slot !== excludedSlot && !team.lineup[slot]);
-  if (openEligibleSlots.length) {
-    let bestSlot = openEligibleSlots[0];
-    let bestScore = -Infinity;
-    openEligibleSlots.forEach(slot => {
-      team.lineup[slot] = { ...player, slot };
-      const score = placementScore(team);
-      delete team.lineup[slot];
-      if (score > bestScore) { bestScore = score; bestSlot = slot; }
-    });
-    team.lineup[bestSlot] = { ...player, slot: bestSlot };
-    return { ok: true, action: `moved-to-${bestSlot}` };
+function tryRehomePlayer(team, player, blockedSlot = null, visited = new Set()) {
+  // Follow eligible slots recursively: a displaced SG may move to SF only after
+  // the SF moves to an open PF. The visited set makes this bounded and safe.
+  if (visited.has(player.id)) return { ok: false, reason: 'No valid place for displaced player' };
+  const nextVisited = new Set(visited);
+  nextVisited.add(player.id);
+  const eligible = eligibleSlotsFor(player)
+    .filter(slot => slot !== blockedSlot)
+    .sort((a, b) => Number(player.slotRatings?.[b] || 0) - Number(player.slotRatings?.[a] || 0));
+
+  const openSlot = eligible.find(slot => !team.lineup[slot]);
+  if (openSlot) {
+    team.lineup[openSlot] = { ...player, slot: openSlot };
+    return { ok: true, action: `moved-to-${openSlot}` };
   }
+
+  for (const slot of eligible) {
+    const occupant = team.lineup[slot];
+    if (!occupant || nextVisited.has(occupant.id)) continue;
+    const moved = tryRehomePlayer(team, occupant, slot, nextVisited);
+    if (moved.ok) {
+      team.lineup[slot] = { ...player, slot };
+      return { ok: true, action: `bumped-to-${slot}` };
+    }
+  }
+
   if (team.bench.length < team.benchLimit) {
     team.bench.push({ ...player, slot: 'BN' });
     return { ok: true, action: 'benched' };
@@ -537,15 +546,15 @@ io.on('connection', socket => {
       draft.lastPlacement = { teamId: team.id, playerId: player.id, slot, action: 'benched' };
     } else {
       const displaced = team.lineup[slot];
-      // Do not overwrite the existing player until we know their move is
-      // valid. This makes failed bumps fully atomic.
-      if (displaced) delete team.lineup[slot];
-      const reposition = displaced ? moveDisplacedPlayer(team, displaced, slot) : { ok: true, action: `placed-to-${slot}` };
+      // Put the winner in their requested slot, then rehome the displaced
+      // player through a bounded chain of valid positions if necessary.
+      team.lineup[slot] = { ...player, slot };
+      const reposition = displaced ? tryRehomePlayer(team, displaced, slot) : { ok: true, action: `placed-to-${slot}` };
       if (!reposition.ok) {
         if (displaced) team.lineup[slot] = displaced;
+        else delete team.lineup[slot];
         return callback?.({ ok: false, error: reposition.reason });
       }
-      team.lineup[slot] = { ...player, slot };
       draft.lastPlacement = { teamId: team.id, playerId: player.id, slot, action: reposition.action };
     }
     draft.pendingPlacement = null;
