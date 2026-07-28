@@ -585,6 +585,73 @@ npm<!DOCTYPE html>
     .hb-row-a-win { background:color-mix(in srgb, var(--accent) 7%, transparent); } .hb-row-b-win { background:rgba(111,168,220,.08); } .hb-winner-a,.hb-compare-win-a,.hb-price-a { color:var(--accent); } .hb-winner-b,.hb-compare-win-b,.hb-price-b { color:#6fa8dc; } .hb-close-game .hb-td-game::after { content:' CLOSE'; margin-left:6px; color:var(--accent-amber); font-size:.66rem; font-weight:800; letter-spacing:.08em; } .hb-fit-good { color:var(--accent-green)!important; } .hb-fit-warn { color:var(--accent-amber)!important; } .hb-price-a,.hb-price-b { font-family:var(--mono); font-weight:800; }
     .hb-lineups { display:grid; grid-template-columns:1fr 1fr; gap:16px; } .hb-lineup-card { border:1px solid var(--line); border-radius:3px; overflow:hidden; } .hb-lineup-head { padding:14px 16px; background:#151d29; font-weight:800; } .hb-lineup-row { display:grid; grid-template-columns:34px 32px minmax(0,1fr) 42px; gap:10px; align-items:center; padding:11px 16px; border-top:1px solid var(--line-soft); } .hb-slot { color:var(--muted); font-family:var(--mono); font-size:.72rem; } .hb-avatar { width:28px; height:28px; display:grid; place-items:center; overflow:hidden; background:#263247; color:var(--accent); font-family:var(--mono); font-size:.65rem; } .hb-avatar img { width:100%; height:100%; object-fit:cover; } .hb-player-copy strong { display:block; font-size:.8rem; } .hb-player-copy span { color:var(--muted); font-size:.66rem; } .hb-slot-rating { text-align:right; font-family:var(--mono); font-weight:700; }
     @media (max-width:700px) { .hb-results { padding:20px; } .hb-matchup,.hb-lineups { grid-template-columns:1fr; } .hb-series-score { min-height:100px; } .hb-compare-row { grid-template-columns:42px 1fr 34px 1fr 42px; gap:6px; } }
+
+    /* Phone-first auction ergonomics. The auction card stays first, rosters
+       become a deliberate horizontal strip, and all primary actions meet a
+       comfortable touch target without changing desktop composition. */
+    @media (max-width: 650px) {
+      html, body { overflow-x: hidden; }
+      main { min-width: 0; }
+      .container { padding: 14px; }
+      .phase-tracker { margin-bottom: 14px; gap: 9px; overflow-x: auto; padding-bottom: 5px; }
+      .phase-tracker span { white-space: nowrap; font-size: .62rem; }
+      .title { font-size: clamp(2rem, 12vw, 3.2rem); line-height: .95; }
+      .subtitle { font-size: .92rem; line-height: 1.45; }
+      .draft-layout { gap: 14px; }
+      .draft-main { gap: 12px; min-width: 0; }
+      .sidebar { order: 2; margin: 2px -14px 0; padding: 0 14px 8px; gap: 10px; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
+      .roster-card { min-width: min(82vw, 300px); scroll-snap-align: start; padding: 12px; }
+      .draft-header { min-height: 0; padding: 13px 14px; align-items: flex-start; gap: 9px; flex-direction: column; }
+      .draft-title { font-size: .68rem; line-height: 1.35; }
+      .current-turn { width: 100%; padding: 9px 10px; font-size: .76rem; }
+      .player-card { padding: 16px; }
+      .player-top { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; }
+      .photo { width: 64px; height: 64px; }
+      .player-meta { min-width: 0; }
+      .player-name { font-size: clamp(1.7rem, 9vw, 2.35rem); letter-spacing: -.06em; overflow-wrap: anywhere; }
+      .player-team { font-size: .78rem; }
+      .player-tags { gap: 5px; }
+      .tag { font-size: .64rem; }
+      .ratings { grid-column: 1 / -1; width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+      .rating-badge { width: auto; min-height: 62px; display: grid; place-content: center; }
+      .stats-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin-top: 13px; }
+      .stat-card { min-width: 0; padding: 10px 8px; }
+      .stat-value { font-size: 1rem; }
+      .bid-section { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 16px; }
+      .bid-top { display: flex; align-items: end; margin: 0; }
+      .bid-display { font-size: 2.4rem; }
+      .bid-meta { line-height: 1.45; }
+      .bid-input-row .input, .bid-amount { min-height: 50px; font-size: 1.1rem; }
+      .bid-shortcuts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .bid-shortcut { min-height: 44px; }
+      .action-buttons { display: grid; grid-template-columns: 1.25fr 1fr; gap: 9px; }
+      .btn-action { min-height: 52px; padding: 12px 8px; font-size: .84rem; }
+      .draft-log { padding: 14px; }
+      .row { gap: 8px; }
+      .row .btn { min-height: 46px; flex: 1 1 130px; }
+      .overlay { padding: 12px; align-items: flex-end; }
+      .overlay-content { width: 100%; max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 12px 12px 4px 4px; }
+      .position-sheet { padding: 18px 14px; }
+      .position-kicker { font-size: .95rem; }
+      .position-sub { font-size: .88rem; margin-bottom: 14px; }
+      .placement-grid, .position-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+      .position-card, .placement-option { min-height: 122px; padding: 13px; gap: 6px; }
+      .position-slot { font-size: 1.1rem; }
+      .position-ovr { font-size: 1.55rem; }
+      #lineupReviewScreen .sidebar { margin: 0; padding: 0; overflow: visible; }
+      #lineupReviewScreen .roster-card { min-width: 0; width: 100%; }
+      #lineupReviewDetail .player-pill { align-items: flex-start; gap: 5px; flex-direction: column; text-align: left; }
+      .hb-results { padding: 16px; }
+      .hb-header { gap: 8px; flex-wrap: wrap; }
+      .hb-hero { padding: 20px 0 24px; }
+      .hb-hero .hb-headline { font-size: clamp(1.8rem, 10vw, 2.5rem); }
+      .hb-team-summary { padding: 15px; }
+      .hb-team-metrics { gap: 8px; }
+      .hb-section { margin-top: 22px; }
+      .hb-lineup-row { grid-template-columns: 28px 28px minmax(0, 1fr) 38px; gap: 7px; padding: 10px; }
+      .hb-player-copy strong { font-size: .75rem; }
+      .hb-player-copy span { font-size: .61rem; }
+    }
   </style>
 </head>
 <body>
