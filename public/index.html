@@ -1377,6 +1377,12 @@ npm<!DOCTYPE html>
       return primary === slot || secondary === slot || listed.includes(slot) || slotRating >= baseRating;
     }
 
+    function isPrimaryFitForSlot(player, slot) {
+      // Pool labels use the primary listed role. A PF who can moonlight at SF
+      // helps lineup flexibility, but should not satisfy the true-SF supply.
+      return String(player?.position || '').toUpperCase() === slot;
+    }
+
     function validateNaturalSlotCoverage(pool, teamCount) {
       return LINEUP_SLOTS.every(slot => pool.filter(player => isNaturalFitForSlot(player, slot)).length >= teamCount);
     }
@@ -2140,6 +2146,16 @@ npm<!DOCTYPE html>
           wildcard: all.filter(player => player.rating <= 78 || (player.slotPenalties && Math.max(...Object.values(player.slotPenalties)) >= 7))
         };
         const groupMinimum = Math.max(1, Math.floor(targetSize / 10));
+        // Wings were being over-counted because any SG/PF with SF as a
+        // secondary role satisfied the old SF guarantee. Reserve one actual,
+        // primary-listed SF for every team before flexible players are added.
+        while (pool.filter(player => isPrimaryFitForSlot(player, 'SF')).length < this.maxPlayers && pool.length < targetSize) {
+          const choices = all.filter(player => !selectedIds.has(player.id) && isPrimaryFitForSlot(player, 'SF'));
+          const choice = weightedPick(choices, player => 1 + Math.max(0, player.rating - 70) * 0.03);
+          if (!choice) return [];
+          selectedIds.add(choice.id);
+          pool.push(choice);
+        }
         // Hard feasibility layer: before adding stars or role archetypes, make
         // sure each team can draft a natural candidate at every starter slot.
         // This is based on true listed/natural fit, not broad position groups.
@@ -2155,7 +2171,7 @@ npm<!DOCTYPE html>
             pool.push(choice);
           }
         });
-        if (!validateNaturalSlotCoverage(pool, this.maxPlayers)) return [];
+        if (!validateNaturalSlotCoverage(pool, this.maxPlayers) || pool.filter(player => isPrimaryFitForSlot(player, 'SF')).length < this.maxPlayers) return [];
         ['guard', 'wing', 'big'].forEach(group => addFrom(all.filter(player => player.positionGroup === group), groupMinimum));
         addFrom(byTier.headliner, Math.min(byTier.headliner.length, Math.max(1, Math.min(4, Math.round(targetSize * 0.10)))), player => 1 + Math.max(0, player.rating - 90) * 0.08);
         addFrom(byTier.star, Math.min(byTier.star.length, Math.max(1, Math.round(targetSize * 0.16))));
