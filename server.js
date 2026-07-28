@@ -242,6 +242,8 @@ function publicDraft(room) {
     pendingPlacement: draft.pendingPlacement,
     auctionHistory: draft.auctionHistory,
     lastPlacement: draft.lastPlacement || null,
+    lineupReviewTeamId: draft.phase === 'lineup-review' ? draft.teams[draft.lineupReviewIndex]?.id || null : null,
+    lineupsLocked: draft.lineupsLocked || [],
     simulationSeed: draft.simulationSeed || null
   };
 }
@@ -351,24 +353,91 @@ function tryRehomePlayer(team, player, blockedSlot = null, visited = new Set()) 
   return { ok: false, reason: 'No valid open slot and bench is full' };
 }
 
+function detachPlayerFromTeam(team, playerId) {
+  for (const slot of slots) {
+    if (team.lineup[slot]?.id === playerId) { team.lineup[slot] = null; return; }
+  }
+  const index = team.bench.findIndex(player => player.id === playerId);
+  if (index !== -1) team.bench.splice(index, 1);
+}
+
+function resetLineup(team) {
+  const allPlayers = [...Object.values(team.lineup).filter(Boolean), ...team.bench]
+    .map(player => ({ ...player, slot: 'BN' }));
+  team.lineup = { PG: null, SG: null, SF: null, PF: null, C: null };
+  team.bench = allPlayers;
+}
+
+function optimizeBestLineup(team) {
+  const players = [...team.drafted];
+  let best = null;
+  const search = (openSlots, remaining, lineup, score) => {
+    if (!openSlots.length) {
+      if (!best || score > best.score) best = { score, lineup: { ...lineup } };
+      return;
+    }
+    const slot = openSlots[0];
+    for (const player of remaining) {
+      if (!eligibleSlotsFor(player).includes(slot)) continue;
+      search(openSlots.slice(1), remaining.filter(item => item.id !== player.id), { ...lineup, [slot]: { ...player, slot } }, score + Number(player.slotRatings?.[slot] ?? player.rating ?? 0));
+    }
+  };
+  search(slots, players, { PG: null, SG: null, SF: null, PF: null, C: null }, 0);
+  if (!best) return { ok: false, reason: 'No legal five-player lineup could be built' };
+  const starterIds = new Set(Object.values(best.lineup).filter(Boolean).map(player => player.id));
+  team.lineup = best.lineup;
+  team.bench = players.filter(player => !starterIds.has(player.id)).map(player => ({ ...player, slot: 'BN' }));
+  return { ok: true, score: best.score };
+}
+
+function moveExistingPlayer(team, player, slot) {
+  const savedLineup = { ...team.lineup };
+  const savedBench = [...team.bench];
+  detachPlayerFromTeam(team, player.id);
+  let result;
+  if (slot === 'BN') {
+    team.bench.push({ ...player, slot: 'BN' });
+    result = { ok: true, action: 'benched' };
+  } else {
+    const displaced = team.lineup[slot];
+    team.lineup[slot] = { ...player, slot };
+    result = displaced ? tryRehomePlayer(team, displaced, slot) : { ok: true, action: `placed-to-${slot}` };
+  }
+  if (!result.ok) { team.lineup = savedLineup; team.bench = savedBench; }
+  return result;
+}
+
+function lineupIsReady(team, rosterSize) {
+  if (slots.some(slot => !team.lineup[slot])) return false;
+  const placed = [...Object.values(team.lineup).filter(Boolean), ...team.bench];
+  const ids = placed.map(player => player.id);
+  return placed.length === rosterSize && new Set(ids).size === rosterSize && team.drafted.every(player => ids.includes(player.id));
+}
+
+function beginLineupReview(draft) {
+  draft.phase = 'lineup-review';
+  draft.lineupReviewIndex = 0;
+  draft.lineupsLocked = [];
+}
+
 function startNextAuction(room) {
   const draft = room.draft;
   if (draft.nominationIndex === -1 || !draft.availablePlayers.length) {
-    completeDraft(draft);
+    beginLineupReview(draft);
     return;
   }
   draft.highestBid = 0;
   draft.highestBidderId = null;
   draft.currentAuctionPlayer = draft.availablePlayers.shift() || null;
   if (!draft.currentAuctionPlayer) {
-    completeDraft(draft);
+    beginLineupReview(draft);
     return;
   }
   draft.activeAuctionPlayers = draft.teams
     .filter(team => team.drafted.length < draft.rosterSize && team.budget >= 1)
     .map(team => team.id);
   if (!draft.activeAuctionPlayers.length) {
-    completeDraft(draft);
+    beginLineupReview(draft);
     return;
   }
   const nominator = draft.teams[draft.nominationIndex];
@@ -560,10 +629,68 @@ io.on('connection', socket => {
     draft.pendingPlacement = null;
     draft.nominationIndex = nextEligibleNominator(draft, draft.nominationIndex + 1);
     draft.round += 1;
-    if (draft.teams.every(item => item.drafted.length >= draft.rosterSize)) completeDraft(draft);
+    if (draft.teams.every(item => item.drafted.length >= draft.rosterSize)) beginLineupReview(draft);
     else startNextAuction(room);
     callback?.({ ok: true });
     broadcastDraft(room);
+  });
+
+  const getEditableReviewTeam = (payload, callback) => {
+    const room = getRoom(payload?.code);
+    const draft = room?.draft;
+    if (!draft || draft.phase !== 'lineup-review') {
+      callback?.({ ok: false, error: 'Final lineup review is not active' });
+      return null;
+    }
+    const team = draft.teams[draft.lineupReviewIndex];
+    if (!team || team.id !== socket.id) {
+      callback?.({ ok: false, error: 'It is not your lineup review turn' });
+      return null;
+    }
+    return { room, draft, team };
+  };
+
+  socket.on('lineup:best', (payload, callback) => {
+    const context = getEditableReviewTeam(payload, callback);
+    if (!context) return;
+    const result = optimizeBestLineup(context.team);
+    if (!result.ok) return callback?.(result);
+    callback?.({ ok: true, score: result.score });
+    broadcastDraft(context.room);
+  });
+
+  socket.on('lineup:reset', (payload, callback) => {
+    const context = getEditableReviewTeam(payload, callback);
+    if (!context) return;
+    resetLineup(context.team);
+    callback?.({ ok: true });
+    broadcastDraft(context.room);
+  });
+
+  socket.on('lineup:move', (payload, callback) => {
+    const context = getEditableReviewTeam(payload, callback);
+    if (!context) return;
+    const slot = String(payload?.slot || '').toUpperCase();
+    const player = context.team.drafted.find(item => item.id === payload?.playerId);
+    if (!player || !['PG', 'SG', 'SF', 'PF', 'C', 'BN'].includes(slot)) return callback?.({ ok: false, error: 'Invalid player or roster slot' });
+    const result = moveExistingPlayer(context.team, player, slot);
+    if (!result.ok) return callback?.({ ok: false, error: result.reason || 'Move could not be completed' });
+    context.draft.lastPlacement = { teamId: context.team.id, playerId: player.id, slot, action: result.action };
+    callback?.({ ok: true });
+    broadcastDraft(context.room);
+  });
+
+  socket.on('lineup:lock', (payload, callback) => {
+    const context = getEditableReviewTeam(payload, callback);
+    if (!context) return;
+    if (!lineupIsReady(context.team, context.draft.rosterSize)) {
+      return callback?.({ ok: false, error: 'Fill the five starters and place every drafted player before locking.' });
+    }
+    context.draft.lineupsLocked.push(context.team.id);
+    context.draft.lineupReviewIndex += 1;
+    if (context.draft.lineupReviewIndex >= context.draft.teams.length) completeDraft(context.draft);
+    callback?.({ ok: true });
+    broadcastDraft(context.room);
   });
 
   socket.on('disconnect', () => {

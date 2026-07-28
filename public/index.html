@@ -761,6 +761,38 @@ npm<!DOCTYPE html>
         </div>
       </div>
 
+      <div id="lineupReviewScreen" class="screen">
+        <div class="title">FINAL LINEUPS</div>
+        <div class="subtitle" id="lineupReviewTitle">Set the starting five that will be used in the series simulation.</div>
+        <div class="panel" style="margin-top:16px;">
+          <div class="section-label">Final lineup review</div>
+          <div class="helper-text">Move players manually, reset the board, or use Best Lineup to maximize legal slot-adjusted ratings.</div>
+        </div>
+        <div class="draft-layout" style="margin-top:16px;">
+          <aside class="sidebar">
+            <div class="roster-card active">
+              <div class="roster-card-head"><div class="team-badge" id="lineupReviewBadge">1</div><div class="roster-card-name" id="lineupReviewTeamName">Player 1</div></div>
+              <div class="roster-card-meta" id="lineupReviewMeta">Final lineup editor</div>
+              <div id="lineupReviewStarters"></div>
+              <div class="muted" style="margin-top:12px;font-size:.8em;">BENCH</div>
+              <div id="lineupReviewBench" class="player-list" style="margin-top:8px;"></div>
+            </div>
+          </aside>
+          <div class="draft-main">
+            <div class="panel">
+              <div class="section-label">Lineup controls</div>
+              <div class="row"><button class="btn btn-primary" id="bestLineupBtn">Best Lineup</button><button class="btn btn-secondary" id="resetLineupBtn">Reset</button></div>
+              <div class="helper-text" id="lineupReviewHint" style="margin-top:10px;">Click a player to move them. Slot OVR includes the position adjustment.</div>
+            </div>
+            <div class="panel">
+              <div class="section-label">Slot ratings</div>
+              <div id="lineupReviewDetail" class="player-list"></div>
+            </div>
+            <div class="row" style="margin-top:16px;"><button class="btn btn-primary" id="confirmLineupBtn">Lock Lineup</button></div>
+          </div>
+        </div>
+      </div>
+
       <div id="endScreen" class="screen">
         <div class="hb-card hb-results">
           <div class="hb-header"><div class="hb-logo">HIGHEST BID</div><div class="hb-gameid" id="hbGameId">Game #—</div></div>
@@ -1602,6 +1634,11 @@ npm<!DOCTYPE html>
         this.round = 1;
         this.passCount = 0;
         this.pendingPlacement = null;
+        this.lineupReviewOrder = [];
+        this.preSimLineupIndex = 0;
+        this.currentLineupEditor = null;
+        this.lineupReviewPendingPlayer = null;
+        this.pendingOverlayAction = null;
         this.auctionHistory = [];
         this.recentPoolHistory = [];
         this.poolHistoryLimit = 3;
@@ -1636,12 +1673,16 @@ npm<!DOCTYPE html>
         document.getElementById('playAgainBtn').addEventListener('click', () => this.resetGame());
         document.getElementById('bidBtn').addEventListener('click', () => this.submitBid());
         document.getElementById('foldBtn').addEventListener('click', () => this.fold());
+        document.getElementById('bestLineupBtn').addEventListener('click', () => this.setBestLineup());
+        document.getElementById('resetLineupBtn').addEventListener('click', () => this.resetCurrentLineup());
+        document.getElementById('confirmLineupBtn').addEventListener('click', () => this.confirmLineupReview());
         document.querySelectorAll('[data-bid-shortcut]').forEach(button => button.addEventListener('click', () => this.applyBidShortcut(button.dataset.bidShortcut)));
         document.getElementById('bidAmount').addEventListener('keypress', event => { if (event.key === 'Enter') this.submitBid(); });
         document.getElementById('readyOverlayBtn').addEventListener('click', () => this.readyForNextTurn());
         document.getElementById('readyToggleBtn').addEventListener('click', () => this.toggleReady());
         document.getElementById('placementCancelBtn').addEventListener('click', () => {
           document.getElementById('placementOverlay').classList.remove('active');
+          this.lineupReviewPendingPlayer = null;
         });
         document.getElementById('maxPlayersSelect').addEventListener('change', event => {
           this.maxPlayers = Number(event.target.value);
@@ -1766,6 +1807,7 @@ npm<!DOCTYPE html>
         this.round = state.round || 1;
         this.pendingPlacement = state.pendingPlacement || null;
         this.auctionHistory = (state.auctionHistory || []).map(entry => ({ ...entry, player: hydratePlayer(entry.player) }));
+        this.currentLineupEditor = state.lineupReviewTeamId || null;
         const placement = state.lastPlacement;
         const placementKey = placement ? `${placement.playerId}:${placement.slot}:${placement.action}:${state.round}` : '';
         if (placement && placementKey !== this._lastOnlinePlacementKey) {
@@ -1776,6 +1818,14 @@ npm<!DOCTYPE html>
         }
         if (state.phase === 'complete') {
           void this.endGame(state.simulationSeed);
+          return;
+        }
+        if (state.phase === 'lineup-review') {
+          const team = this.players.find(item => item.id === state.lineupReviewTeamId);
+          if (team) this.renderLineupReview(team, team.id === this.socket?.id);
+          this.showScreen('lineupReviewScreen');
+          document.getElementById('placementOverlay').classList.remove('active');
+          this.lineupReviewPendingPlayer = null;
           return;
         }
         this.showScreen('draftScreen');
@@ -2267,7 +2317,173 @@ npm<!DOCTYPE html>
         document.getElementById('placementOverlay').classList.add('active');
       }
 
+      beginLineupReview() {
+        if (this.mode !== 'same') return;
+        this.lineupReviewOrder = this.players.slice();
+        this.preSimLineupIndex = 0;
+        this.currentLineupEditor = null;
+        this.showLineupReviewTurn();
+      }
+
+      showLineupReviewTurn() {
+        const team = this.lineupReviewOrder[this.preSimLineupIndex];
+        if (!team) {
+          void this.endGame();
+          return;
+        }
+        this.currentLineupEditor = team.id;
+        this.renderLineupReview(team, true);
+        this.showScreen('lineupReviewScreen');
+      }
+
+      renderLineupReview(team, canEdit) {
+        const teamIndex = this.players.findIndex(item => item.id === team.id) + 1;
+        document.getElementById('lineupReviewBadge').textContent = String(teamIndex);
+        document.getElementById('lineupReviewTeamName').textContent = team.name;
+        document.getElementById('lineupReviewMeta').textContent = `${team.drafted.length}/${this.rosterSize} drafted · $${team.budget} remaining`;
+        document.getElementById('lineupReviewTitle').textContent = canEdit
+          ? `${team.name}: set the final lineup used in the series.`
+          : `${team.name} is setting their final lineup.`;
+        const starters = document.getElementById('lineupReviewStarters');
+        starters.innerHTML = ['PG', 'SG', 'SF', 'PF', 'C'].map(slot => {
+          const player = team.lineup[slot];
+          const value = player ? Math.round(player.slotRatings?.[slot] ?? player.rating ?? 0) : '—';
+          return `<button class="placement-option position-card" data-review-player="${player?.id || ''}" ${player && canEdit ? '' : 'disabled'}><div class="position-slot">${slot}</div><div class="position-ovr">${value}</div><div class="position-fit ${player ? 'good' : 'warn'}">${player ? player.name : 'Empty'}</div></button>`;
+        }).join('');
+        const bench = team.bench || [];
+        document.getElementById('lineupReviewBench').innerHTML = bench.length
+          ? bench.map(player => `<button class="player-pill" data-review-player="${player.id}" ${canEdit ? '' : 'disabled'}><span>${player.name}</span><span class="status">${player.position || 'BN'} · ${Math.round(player.rating || 0)}</span></button>`).join('')
+          : '<div class="muted">No bench players.</div>';
+        const allPlayers = [...Object.values(team.lineup).filter(Boolean), ...bench];
+        document.getElementById('lineupReviewDetail').innerHTML = allPlayers.map(player => `<button class="player-pill" data-review-player="${player.id}" ${canEdit ? '' : 'disabled'}><span>${player.name}</span><span class="status">PG ${Math.round(player.slotRatings?.PG ?? player.rating ?? 0)} · SG ${Math.round(player.slotRatings?.SG ?? player.rating ?? 0)} · SF ${Math.round(player.slotRatings?.SF ?? player.rating ?? 0)} · PF ${Math.round(player.slotRatings?.PF ?? player.rating ?? 0)} · C ${Math.round(player.slotRatings?.C ?? player.rating ?? 0)}</span></button>`).join('');
+        document.querySelectorAll('[data-review-player]').forEach(button => button.addEventListener('click', () => {
+          if (canEdit && button.dataset.reviewPlayer) this.rearrangePlayer(team.id, button.dataset.reviewPlayer);
+        }));
+        document.getElementById('bestLineupBtn').disabled = !canEdit;
+        document.getElementById('resetLineupBtn').disabled = !canEdit;
+        document.getElementById('confirmLineupBtn').disabled = !canEdit;
+        document.getElementById('lineupReviewHint').textContent = canEdit
+          ? 'Click a player to move them. Slot OVR includes the position adjustment.'
+          : 'Waiting for this player to lock their lineup.';
+      }
+
+      detachPlayerFromTeam(team, playerId) {
+        for (const slot of ['PG', 'SG', 'SF', 'PF', 'C']) {
+          if (team.lineup[slot]?.id === playerId) { team.lineup[slot] = null; return; }
+        }
+        const benchIndex = (team.bench || []).findIndex(player => player.id === playerId);
+        if (benchIndex !== -1) team.bench.splice(benchIndex, 1);
+      }
+
+      resetLineup(team) {
+        const allPlayers = [...Object.values(team.lineup).filter(Boolean), ...(team.bench || [])]
+          .map(player => ({ ...player, slot: 'BN' }));
+        team.lineup = { PG: null, SG: null, SF: null, PF: null, C: null };
+        team.bench = allPlayers;
+      }
+
+      optimizeBestLineup(team) {
+        const players = [...team.drafted];
+        const slots = ['PG', 'SG', 'SF', 'PF', 'C'];
+        let best = null;
+        const search = (openSlots, remaining, lineup, score) => {
+          if (!openSlots.length) {
+            if (!best || score > best.score) best = { score, lineup: { ...lineup } };
+            return;
+          }
+          const slot = openSlots[0];
+          for (const player of remaining) {
+            if (!this.getEligibleSlots(player).includes(slot)) continue;
+            search(openSlots.slice(1), remaining.filter(item => item.id !== player.id), { ...lineup, [slot]: { ...player, slot } }, score + Number(player.slotRatings?.[slot] ?? player.rating ?? 0));
+          }
+        };
+        search(slots, players, { PG: null, SG: null, SF: null, PF: null, C: null }, 0);
+        if (!best) return { ok: false, reason: 'No legal five-player lineup could be built.' };
+        const starterIds = new Set(Object.values(best.lineup).filter(Boolean).map(player => player.id));
+        team.lineup = best.lineup;
+        team.bench = players.filter(player => !starterIds.has(player.id)).map(player => ({ ...player, slot: 'BN' }));
+        return { ok: true, score: best.score };
+      }
+
+      rearrangePlayer(teamId, playerId) {
+        const team = this.players.find(item => item.id === teamId);
+        const player = [...Object.values(team?.lineup || {}).filter(Boolean), ...(team?.bench || [])].find(item => item.id === playerId);
+        if (!team || !player) return;
+        this.lineupReviewPendingPlayer = { teamId, playerId };
+        this.openPlacementModal(team, player);
+      }
+
+      moveExistingPlayer(team, player, slot) {
+        const savedLineup = { ...team.lineup };
+        const savedBench = [...(team.bench || [])];
+        this.detachPlayerFromTeam(team, player.id);
+        const result = slot === 'BN' ? this.benchPlayer(team, player) : this.placePlayerInSlot(team, player, slot);
+        if (!result.ok) { team.lineup = savedLineup; team.bench = savedBench; }
+        return result;
+      }
+
+      setBestLineup() {
+        const team = this.players.find(item => item.id === this.currentLineupEditor);
+        if (!team) return;
+        if (this.mode !== 'same') {
+          this.socket?.emit('lineup:best', { code: this.roomCode }, response => { if (!response?.ok) this.showLineupReviewError(response?.error); });
+          return;
+        }
+        const result = this.optimizeBestLineup(team);
+        document.getElementById('lineupReviewHint').textContent = result.ok ? `Best legal lineup set · ${Math.round(result.score)} total slot OVR.` : result.reason;
+        this.renderLineupReview(team, true);
+      }
+
+      resetCurrentLineup() {
+        const team = this.players.find(item => item.id === this.currentLineupEditor);
+        if (!team) return;
+        if (this.mode !== 'same') {
+          this.socket?.emit('lineup:reset', { code: this.roomCode }, response => { if (!response?.ok) this.showLineupReviewError(response?.error); });
+          return;
+        }
+        this.resetLineup(team);
+        this.renderLineupReview(team, true);
+        document.getElementById('lineupReviewHint').textContent = 'Lineup reset. Click players to place them, or use Best Lineup.';
+      }
+
+      showLineupReviewError(message) { if (message) document.getElementById('lineupReviewHint').textContent = message; }
+
+      confirmLineupReview() {
+        const team = this.players.find(item => item.id === this.currentLineupEditor);
+        if (!team) return;
+        if (this.mode !== 'same') {
+          this.socket?.emit('lineup:lock', { code: this.roomCode }, response => { if (!response?.ok) this.showLineupReviewError(response?.error); });
+          return;
+        }
+        if (['PG', 'SG', 'SF', 'PF', 'C'].some(slot => !team.lineup[slot])) {
+          this.showLineupReviewError('Fill all five starting slots before locking your lineup.');
+          return;
+        }
+        this.preSimLineupIndex += 1;
+        const nextTeam = this.lineupReviewOrder[this.preSimLineupIndex];
+        if (!nextTeam) { void this.endGame(); return; }
+        this.pendingOverlayAction = () => this.showLineupReviewTurn();
+        document.getElementById('passMessage').textContent = `Pass the device to ${nextTeam.name} for final lineup setup.`;
+        this.overlay.classList.add('active');
+      }
+
       finalizePlacement(teamId, player, slot) {
+        if (this.lineupReviewPendingPlayer) {
+          const reviewPlayer = this.lineupReviewPendingPlayer;
+          if (this.mode !== 'same') {
+            this.socket?.emit('lineup:move', { code: this.roomCode, playerId: reviewPlayer.playerId, slot }, response => {
+              if (!response?.ok) document.getElementById('placementSubtitle').textContent = response?.error || 'Move could not be saved.';
+            });
+            return;
+          }
+          const team = this.players.find(item => item.id === reviewPlayer.teamId);
+          const result = team ? this.moveExistingPlayer(team, player, slot) : { ok: false, reason: 'Team not found' };
+          if (!result.ok) { document.getElementById('placementSubtitle').textContent = result.reason || 'Move could not be saved.'; return; }
+          this.lineupReviewPendingPlayer = null;
+          document.getElementById('placementOverlay').classList.remove('active');
+          this.renderLineupReview(team, true);
+          return;
+        }
         if (this.mode !== 'same') {
           this.socket?.emit('draft:place', { code: this.roomCode, slot }, response => {
             if (!response?.ok) {
@@ -2292,7 +2508,7 @@ npm<!DOCTYPE html>
         this.showDraftMessage(this.formatPlacementMessage(player, slot, result.action));
         this.round += 1;
         if (this.bothFull() || !this.availablePlayers.length) {
-          this.endGame();
+          this.beginLineupReview();
           return;
         }
         this.startNextAuction();
@@ -2425,7 +2641,7 @@ npm<!DOCTYPE html>
         this.nominationIndex = this.getNextEligibleNominatorIndex(this.nominationIndex + 1);
         this.round += 1;
         if (this.nominationIndex === -1 || this.bothFull() || !this.availablePlayers.length) {
-          this.endGame();
+          this.beginLineupReview();
           return;
         }
         this.startNextAuction();
@@ -2440,7 +2656,7 @@ npm<!DOCTYPE html>
 
       startNextAuction() {
         if (this.nominationIndex === -1) {
-          void this.endGame();
+          this.beginLineupReview();
           return false;
         }
         this.highestBid = 0;
@@ -2448,13 +2664,13 @@ npm<!DOCTYPE html>
         this.passCount = 0;
         this.currentAuctionPlayer = this.availablePlayers.shift() || null;
         if (!this.currentAuctionPlayer) {
-          void this.endGame();
+          this.beginLineupReview();
           return false;
         }
         const eligiblePlayers = this.getEligibleAuctionPlayers();
         this.activeAuctionPlayers = eligiblePlayers.map(player => player.id);
         if (!this.activeAuctionPlayers.length) {
-          void this.endGame();
+          this.beginLineupReview();
           return false;
         }
         const nominatorId = this.players[this.nominationIndex]?.id;
@@ -2638,6 +2854,12 @@ npm<!DOCTYPE html>
 
       readyForNextTurn() {
         this.overlay.classList.remove('active');
+        if (this.pendingOverlayAction) {
+          const action = this.pendingOverlayAction;
+          this.pendingOverlayAction = null;
+          action();
+          return;
+        }
         this.nextAuctionTurn();
       }
 
@@ -2883,7 +3105,7 @@ npm<!DOCTYPE html>
       showScreen(screenId) {
         document.querySelectorAll('.screen').forEach(screen => screen.classList.remove('active'));
         document.getElementById(screenId).classList.add('active');
-        const phaseByScreen = { setupScreen: 'setup', lobbyScreen: 'lobby', draftScreen: 'draft', endScreen: 'series' };
+        const phaseByScreen = { setupScreen: 'setup', lobbyScreen: 'lobby', draftScreen: 'draft', lineupReviewScreen: 'lineups', endScreen: 'series' };
         const active = phaseByScreen[screenId] || 'setup';
         const phases = ['setup', 'lobby', 'draft', 'lineups', 'series'];
         document.querySelectorAll('[data-phase]').forEach(node => {
@@ -3043,6 +3265,11 @@ npm<!DOCTYPE html>
         this.auctionNominatorIndex = 0;
         this.availablePlayers = [];
         this.pendingPlacement = null;
+        this.lineupReviewOrder = [];
+        this.preSimLineupIndex = 0;
+        this.currentLineupEditor = null;
+        this.lineupReviewPendingPlayer = null;
+        this.pendingOverlayAction = null;
         this.auctionHistory = [];
         this.showSetup();
         this.renderNameFields();
