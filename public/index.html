@@ -1336,6 +1336,19 @@ npm<!DOCTYPE html>
       return eliteDefender;
     }
 
+    function isNaturalFitForSlot(player, slot) {
+      const primary = String(player?.position || '').toUpperCase();
+      const secondary = String(player?.secondaryPosition || '').toUpperCase();
+      const listed = player?.listedPositions || [];
+      const baseRating = normalizeNumber(player?.rating, 0);
+      const slotRating = normalizeNumber(player?.slotRatings?.[slot], baseRating);
+      return primary === slot || secondary === slot || listed.includes(slot) || slotRating >= baseRating;
+    }
+
+    function validateNaturalSlotCoverage(pool, teamCount) {
+      return LINEUP_SLOTS.every(slot => pool.filter(player => isNaturalFitForSlot(player, slot)).length >= teamCount);
+    }
+
     function assignPlaystyles(player) {
       const tags = [];
       const stat = value => Number.isFinite(value) ? value : null;
@@ -2077,6 +2090,22 @@ npm<!DOCTYPE html>
           wildcard: all.filter(player => player.rating <= 78 || (player.slotPenalties && Math.max(...Object.values(player.slotPenalties)) >= 7))
         };
         const groupMinimum = Math.max(1, Math.floor(targetSize / 10));
+        // Hard feasibility layer: before adding stars or role archetypes, make
+        // sure each team can draft a natural candidate at every starter slot.
+        // This is based on true listed/natural fit, not broad position groups.
+        const slotPriority = [...LINEUP_SLOTS].sort((a, b) =>
+          all.filter(player => isNaturalFitForSlot(player, a)).length - all.filter(player => isNaturalFitForSlot(player, b)).length
+        );
+        slotPriority.forEach(slot => {
+          while (pool.filter(player => isNaturalFitForSlot(player, slot)).length < this.maxPlayers && pool.length < targetSize) {
+            const choices = all.filter(player => !selectedIds.has(player.id) && isNaturalFitForSlot(player, slot));
+            const choice = weightedPick(choices, player => 1 + Math.max(0, player.rating - 70) * 0.025);
+            if (!choice) break;
+            selectedIds.add(choice.id);
+            pool.push(choice);
+          }
+        });
+        if (!validateNaturalSlotCoverage(pool, this.maxPlayers)) return [];
         ['guard', 'wing', 'big'].forEach(group => addFrom(all.filter(player => player.positionGroup === group), groupMinimum));
         addFrom(byTier.headliner, Math.min(byTier.headliner.length, Math.max(1, Math.min(4, Math.round(targetSize * 0.10)))), player => 1 + Math.max(0, player.rating - 90) * 0.08);
         addFrom(byTier.star, Math.min(byTier.star.length, Math.max(1, Math.round(targetSize * 0.16))));
