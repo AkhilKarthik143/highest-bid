@@ -1,8 +1,8 @@
-npm<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>NBA Auction Draft</title>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap');
@@ -653,6 +653,10 @@ npm<!DOCTYPE html>
       .hb-player-copy span { font-size: .61rem; }
     }
   </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;600;700;800&family=Instrument+Sans:wght@400;600;700&display=swap" />
+  <link rel="stylesheet" href="draft-room.css" />
 </head>
 <body>
   <main>
@@ -737,126 +741,103 @@ npm<!DOCTYPE html>
         </div>
       </div>
 
+      <header class="room-header" id="roomHeader" hidden>
+        <span class="rh-brand" aria-hidden="true">Highest Bid</span>
+        <span class="rh-code" id="hdrRoomCode">—</span>
+        <span class="rh-progress" id="hdrProgress">—</span>
+        <span class="rh-turn" id="hdrTurn" role="status" aria-live="polite">—</span>
+        <div class="rh-actions">
+          <button type="button" class="hdr-btn" id="openHistoryBtn" aria-haspopup="dialog">History<span class="count" id="historyCount"></span></button>
+          <button type="button" class="hdr-btn teams-btn" id="openTeamsBtn" aria-haspopup="dialog">Teams</button>
+        </div>
+      </header>
+
       <div id="lobbyScreen" class="screen">
-        <div class="title">ROOM LOBBY</div>
-        <div class="subtitle">Host controls the room settings. Joiners see the room code and player list.</div>
-        <div class="panel" style="margin-top: 16px;">
-          <div class="section-label">Room Details</div>
-          <div class="room-card">
-            <div class="room-code-badge" id="lobbyCodeBadge">—</div>
-            <div><strong>Mode:</strong> <span id="lobbyMode">—</span></div>
-            <div><strong>Max Players:</strong> <span id="lobbyMaxPlayers">—</span></div>
-            <div><strong>Joined:</strong> <span id="lobbyJoined">—</span></div>
+        <div class="lobby-shell">
+          <div class="lobby-top">
+            <button type="button" class="link-btn" id="backToSetupBtn">← Back</button>
+            <button type="button" class="link-btn" id="leaveRoomBtn">Leave room</button>
           </div>
+          <div class="title">Draft room</div>
+          <p class="subtitle" style="margin:6px 0 16px;">Share the code. The draft starts when every seat is filled.</p>
+          <section class="invite-card" aria-labelledby="inviteTitle">
+            <div class="section-label" id="inviteTitle" style="margin:0;">Invite</div>
+            <div class="room-code-badge" id="lobbyCodeBadge" aria-label="Room code">—</div>
+            <div class="invite-actions">
+              <button type="button" class="bar-btn primary" id="copyCodeBtn">Copy code</button>
+              <button type="button" class="bar-btn" id="shareLinkBtn">Share invite link</button>
+            </div>
+            <div class="lobby-notice" id="lobbyNotice" role="status" aria-live="polite"></div>
+          </section>
+          <dl class="room-facts">
+            <div><dt>Format</dt><dd id="lobbyMode">—</dd></div>
+            <div><dt>Teams</dt><dd id="lobbyMaxPlayers">—</dd></div>
+            <div><dt>Joined</dt><dd id="lobbyJoined">—</dd></div>
+          </dl>
+          <h2 class="section-title" style="margin-bottom:8px;">Teams</h2>
+          <ul class="lobby-teams" id="lobbyPlayers"></ul>
         </div>
-        <div class="panel">
-          <div class="section-label">Players</div>
-          <div class="player-list" id="lobbyPlayers"></div>
-        </div>
-        <div class="row" style="margin-bottom:16px;">
-          <button class="btn btn-secondary" id="leaveRoomBtn">Leave Room</button>
-          <button class="btn btn-primary" id="copyCodeBtn">Copy Code</button>
-          <button class="btn btn-secondary" id="shareLinkBtn">Share Link</button>
-          <button class="btn btn-primary" id="readyToggleBtn">Ready</button>
-        </div>
-        <div class="row">
-          <button class="btn btn-secondary" id="backToSetupBtn">Back</button>
-          <button class="btn btn-primary" id="startFromLobbyBtn">Start Draft</button>
-        </div>
-        <div class="helper-text" id="lobbyStartHint" style="margin-top:10px;"></div>
       </div>
 
       <div id="draftScreen" class="screen">
-        <div class="draft-layout">
-          <div class="sidebar" id="sidebarRosters"></div>
-          <div class="draft-main">
-            <div class="draft-header">
-              <div class="draft-title">LIVE AUCTION / ROUND <span id="roundNum">1</span></div>
-              <div class="current-turn" id="currentTurnDisplay">Preparing...</div>
-            </div>
-            <div class="helper-text" id="auctionStatus">Loading NBA player pool...</div>
-            <div class="player-card">
-              <div class="player-top">
-                <div class="photo" id="playerPhoto">—</div>
-                <div class="player-meta">
-                  <div class="player-pos-team">
-                    <span class="chip pos-chip" id="playerPos">—</span>
-                    <span class="chip tier-chip" id="playerTier">—</span>
-                  </div>
-                  <div class="player-name" id="playerName">Loading...</div>
-                  <div class="player-team" id="playerTeam">—</div>
-                  <div class="player-tags" id="playerTags"></div>
+        <span class="sr-only">Round <span id="roundNum">1</span></span>
+        <div class="draft-room">
+          <section class="auction-stage" aria-labelledby="playerName">
+            <p class="auction-status" id="auctionStatus" role="status" aria-live="polite"></p>
+            <article class="lot-card" id="lotCard">
+              <div class="lot-kicker"><span class="live-dot" aria-hidden="true"></span><span>On the block</span><span id="lotBidders"></span></div>
+              <div class="lot-top">
+                <div class="lot-portrait" id="playerPhoto" aria-hidden="true">—</div>
+                <div class="lot-id">
+                  <h1 class="lot-name" id="playerName" tabindex="-1">Loading…</h1>
+                  <div class="lot-sub"><span class="pos-pill" id="playerPos">—</span><span id="playerAltPos"></span><span id="playerTeam">—</span></div>
                 </div>
-                <div class="ratings">
-                  <div class="rating-badge rb-ovr"><div class="val" id="playerOvr">—</div><div class="lab">OVR</div></div>
-                  <div class="rating-badge rb-off"><div class="val" id="playerOff">—</div><div class="lab">OFF</div></div>
-                  <div class="rating-badge rb-def"><div class="val" id="playerDef">—</div><div class="lab">DEF</div></div>
-                </div>
+                <div class="lot-ovr" aria-label="Overall rating"><strong id="playerOvr">—</strong><span>OVR</span></div>
               </div>
-              <div class="stats-row">
-                <div class="stat-card"><div class="stat-label">PPG</div><div class="stat-value" id="playerPTS">—</div></div>
-                <div class="stat-card"><div class="stat-label">RPG</div><div class="stat-value" id="playerREB">—</div></div>
-                <div class="stat-card"><div class="stat-label">APG</div><div class="stat-value" id="playerAST">—</div></div>
-                <div class="stat-card"><div class="stat-label">SPG</div><div class="stat-value" id="playerSTL">—</div></div>
-                <div class="stat-card"><div class="stat-label">BPG</div><div class="stat-value" id="playerBLK">—</div></div>
-                <div class="stat-card"><div class="stat-label">FG%</div><div class="stat-value" id="playerFGP">—</div></div>
-                <div class="stat-card"><div class="stat-label">OPEN</div><div class="stat-value" id="playerStart">—</div></div>
+              <div class="lot-price">
+                <div><span class="price-label">Current bid</span><strong class="bid-display" id="highestBid">$0</strong></div>
+                <div class="lot-leader" id="bidLeader"></div>
               </div>
-              <div class="panel" style="margin-top: 12px; padding: 10px 12px;">
-                <div class="muted" style="font-size: 0.8em;">Overall rating scale: 0–100. Higher means stronger overall player value.</div>
+              <div class="fit-cue neutral" id="fitPreview">Team fit appears when the auction begins.</div>
+              <div class="lot-foot">
+                <span class="muted" id="lotOpenPrice"></span>
+                <button type="button" class="link-btn" id="openDetailsBtn" aria-haspopup="dialog">Player details</button>
               </div>
-            </div>
-            <div class="fit-preview" id="fitPreview">Team fit appears when the auction begins.</div>
-            <div class="bid-section">
-              <div class="bid-top">
-                <div class="bid-label">Current bid <span id="bidLeader">• No leader</span></div>
-                <div class="bid-display" id="highestBid">$0</div>
-              </div>
-              <div class="bid-meta" id="bidMeta">YOUR BUDGET $20 · MAX LEGAL BID $16</div>
-              <div class="bid-input-row">
-                <input type="number" id="bidAmount" class="input bid-amount" min="1" placeholder="Enter a bid" aria-label="Bid amount" />
-              </div>
-              <div class="bid-shortcuts" aria-label="Bid shortcuts"><button class="bid-shortcut" type="button" data-bid-shortcut="1">+1</button><button class="bid-shortcut" type="button" data-bid-shortcut="2">+2</button><button class="bid-shortcut" type="button" data-bid-shortcut="max">MAX</button></div>
-              <div class="action-buttons">
-                <button class="btn-action btn-bid" id="bidBtn">Raise Bid</button>
-                <button class="btn-action btn-fold" id="foldBtn">Fold</button>
-              </div>
-              <div class="bid-error" id="bidError" role="alert" aria-live="polite"></div>
-            </div>
-            <aside class="draft-log" aria-live="polite"><div class="draft-log-title">Recent wins</div><div id="draftLog">No players won yet.</div></aside>
-          </div>
+            </article>
+          </section>
+          <section class="my-lineup panel-card" aria-labelledby="myLineupTitle">
+            <div class="panel-head"><h2 id="myLineupTitle">My Lineup</h2><span class="panel-meta" id="myLineupMeta"></span></div>
+            <ol class="lineup-board" id="myLineup"></ol>
+            <div id="myBench"></div>
+          </section>
+          <aside class="team-rail" aria-labelledby="railTitle">
+            <h2 class="rail-title" id="railTitle">Teams</h2>
+            <ul class="team-list" id="teamRail"></ul>
+          </aside>
         </div>
       </div>
 
       <div id="lineupReviewScreen" class="screen">
-        <div class="title">FINAL LINEUPS</div>
-        <div class="subtitle" id="lineupReviewTitle">Set the starting five that will be used in the series simulation.</div>
-        <div class="panel" style="margin-top:16px;">
-          <div class="section-label">Final lineup review</div>
-          <div class="helper-text">Move players manually, reset the board, or use Best Lineup to maximize legal slot-adjusted ratings.</div>
-        </div>
-        <div class="draft-layout" style="margin-top:16px;">
-          <aside class="sidebar">
-            <div class="roster-card active">
-              <div class="roster-card-head"><div class="team-badge" id="lineupReviewBadge">1</div><div class="roster-card-name" id="lineupReviewTeamName">Player 1</div></div>
-              <div class="roster-card-meta" id="lineupReviewMeta">Final lineup editor</div>
-              <div id="lineupReviewStarters"></div>
-              <div class="muted" style="margin-top:12px;font-size:.8em;">BENCH</div>
-              <div id="lineupReviewBench" class="player-list" style="margin-top:8px;"></div>
-            </div>
-          </aside>
-          <div class="draft-main">
-            <div class="panel">
-              <div class="section-label">Lineup controls</div>
-              <div class="row"><button class="btn btn-primary" id="bestLineupBtn">Best Lineup</button><button class="btn btn-secondary" id="resetLineupBtn">Reset</button></div>
-              <div class="helper-text" id="lineupReviewHint" style="margin-top:10px;">Click a player to move them. Slot OVR includes the position adjustment.</div>
-            </div>
-            <div class="panel">
-              <div class="section-label">Slot ratings</div>
-              <div id="lineupReviewDetail" class="player-list"></div>
-            </div>
-            <div class="row" style="margin-top:16px;"><button class="btn btn-primary" id="confirmLineupBtn">Lock Lineup</button></div>
+        <div class="review-head">
+          <div class="review-title">
+            <span class="tc-badge" id="lineupReviewBadge">1</span>
+            <div style="min-width:0;"><h1 id="lineupReviewTeamName">Player 1</h1><p id="lineupReviewTitle">Set the starting five used in the series.</p></div>
           </div>
+          <span class="panel-meta" id="lineupReviewMeta"></span>
+        </div>
+        <ul class="lock-strip" id="lockStrip" aria-label="Lineup lock status"></ul>
+        <div class="review-grid">
+          <section class="panel-card" aria-labelledby="startersTitle">
+            <div class="panel-head"><h2 id="startersTitle">Starting five</h2><span class="panel-meta" id="startersMeta"></span></div>
+            <ol class="lineup-board" id="lineupReviewStarters"></ol>
+            <div id="lineupReviewBench"></div>
+          </section>
+          <section class="panel-card">
+            <details class="slot-ratings">
+              <summary>Slot ratings by player</summary>
+              <div id="lineupReviewDetail"></div>
+            </details>
+          </section>
         </div>
       </div>
 
@@ -865,40 +846,119 @@ npm<!DOCTYPE html>
           <div class="hb-header"><div class="hb-logo">HIGHEST BID</div><div class="hb-gameid" id="hbGameId">Game #—</div></div>
           <section class="hb-hero"><div class="hb-headline" id="hbHeadline">— WINS THE SERIES</div><div class="hb-divider" id="hbDivider"></div></section>
           <section class="hb-matchup" id="hbMatchup"></section>
+          <section class="hb-section"><div class="hb-section-title">Final lineups</div><div id="hbFinalLineups" class="compare-lineups"></div></section>
           <section class="hb-section"><div class="hb-section-title">Series simulation</div><div class="hb-table-wrap"><table class="hb-table"><thead><tr><th>Game</th><th id="hbColA">Player 1</th><th id="hbColB">Player 2</th><th>Winner</th></tr></thead><tbody id="hbTableBody"></tbody></table></div></section>
           <section class="hb-section"><div class="hb-section-title">Stat comparison</div><div id="hbStatComparison" class="hb-comparison"></div></section>
-          <section class="hb-section"><div class="hb-section-title">Final lineups</div><div id="hbFinalLineups" class="hb-lineups"></div></section>
           <section class="hb-section"><div class="hb-section-title">Auction recap</div><div class="hb-table-wrap"><table class="hb-table hb-recap"><thead><tr><th>Player</th><th>Pos</th><th id="hbRecapA">Player 1</th><th id="hbRecapB">Player 2</th><th>Winner</th></tr></thead><tbody id="hbAuctionRecap"></tbody></table></div></section>
           <div id="hbOtherTeams" class="hb-other-teams"></div>
-        </div>
-        <div class="row" style="margin-top: 16px;">
-          <button class="btn btn-primary" id="playAgainBtn">Play Again</button>
         </div>
       </div>
     </div>
   </main>
 
-  <div id="passOverlay" class="overlay">
-    <div class="overlay-content">
-      <div class="overlay-title">Pass Device</div>
-      <div class="overlay-message" id="passMessage">Hand the device to the next player.</div>
-      <button class="btn btn-primary" id="readyOverlayBtn">Ready</button>
+  <!-- Phase action bar: only the controls for the current phase are shown. -->
+  <div class="action-bar" id="actionBar" hidden>
+    <div class="bar-inner">
+      <div class="bar-pane" id="barBid" hidden>
+        <div class="bar-info">
+          <div class="bar-line"><span id="bidMeta">Budget $20 · Max bid $16</span><button type="button" class="max-chip" id="bidMaxBtn" data-bid-shortcut="max">Use max</button></div>
+          <div class="bar-note" id="bidReserveNote"></div>
+          <div class="bar-error" id="bidError" role="alert"></div>
+        </div>
+        <div class="bar-controls">
+          <button type="button" class="bar-btn" id="foldBtn">Fold</button>
+          <div class="stepper" role="group" aria-label="Bid amount">
+            <button type="button" id="bidDownBtn" aria-label="Lower bid by $1">−</button>
+            <input type="number" id="bidAmount" min="1" inputmode="numeric" aria-label="Bid amount in dollars" />
+            <button type="button" id="bidUpBtn" aria-label="Raise bid by $1">+</button>
+          </div>
+          <button type="button" class="bar-btn primary" id="bidBtn">Bid</button>
+        </div>
+      </div>
+      <div class="bar-pane" id="barWait" hidden>
+        <div class="bar-info"><div class="bar-title" id="barWaitTitle">Waiting…</div><div class="bar-line" id="barWaitMeta"></div></div>
+      </div>
+      <div class="bar-pane" id="barPlace" hidden>
+        <div class="bar-info"><div class="bar-title" id="barPlaceTitle">Choose a position</div><div class="bar-line" id="barPlaceMeta"></div></div>
+        <div class="bar-buttons"><button type="button" class="bar-btn primary" id="choosePositionBtn" aria-haspopup="dialog">Choose Position</button></div>
+      </div>
+      <div class="bar-pane" id="barReview" hidden>
+        <div class="bar-info"><div class="bar-line" id="lineupReviewHint" role="status" aria-live="polite"></div></div>
+        <div class="bar-buttons">
+          <button type="button" class="bar-btn" id="resetLineupBtn">Reset</button>
+          <button type="button" class="bar-btn" id="bestLineupBtn">Best Lineup</button>
+          <button type="button" class="bar-btn primary" id="confirmLineupBtn">Lock Lineup</button>
+        </div>
+      </div>
+      <div class="bar-pane" id="barLobby" hidden>
+        <div class="bar-info"><div class="bar-line" id="lobbyStartHint" role="status" aria-live="polite"></div></div>
+        <div class="bar-buttons">
+          <button type="button" class="bar-btn" id="readyToggleBtn" aria-pressed="false">Ready</button>
+          <button type="button" class="bar-btn primary" id="startFromLobbyBtn">Start Draft</button>
+        </div>
+      </div>
+      <div class="bar-pane" id="barEnd" hidden>
+        <div class="bar-info"><div class="bar-title" id="barEndTitle">Series complete</div></div>
+        <div class="bar-buttons"><button type="button" class="bar-btn primary" id="playAgainBtn">Play Again</button></div>
+      </div>
     </div>
   </div>
 
-  <div id="placementOverlay" class="overlay">
-    <div class="overlay-content position-sheet">
-      <div class="position-head">
-        <div class="position-kicker" id="placementTitle">Choose a lineup slot</div>
-        <p class="position-sub" id="placementSubtitle">Pick the position and we’ll place the rest of the lineup around it.</p>
-      </div>
-      <div class="placement-grid position-grid" id="placementOptions"></div>
-      <div class="placement-footer position-actions">
-        <button class="position-cancel" id="placementCancelBtn">Cancel</button>
-        <button class="btn btn-secondary" id="placementBenchBtn">Bench Player</button>
-      </div>
+  <dialog id="passOverlay" class="sheet" aria-labelledby="passTitle">
+    <div class="sheet-head"><h2 id="passTitle">Pass the device</h2></div>
+    <div class="sheet-body"><p class="overlay-message" id="passMessage" style="font-size:1.05rem;">Hand the device to the next player.</p></div>
+    <div class="sheet-foot"><button type="button" class="bar-btn primary" id="readyOverlayBtn">I'm ready</button></div>
+  </dialog>
+
+  <dialog id="placementOverlay" class="sheet" aria-labelledby="placementTitle">
+    <div class="sheet-head"><h2 id="placementTitle">Choose a position</h2><button type="button" class="sheet-close" data-close-sheet aria-label="Close">×</button></div>
+    <div class="sheet-body">
+      <div id="placementPlayer"></div>
+      <p class="place-hint" id="placementSubtitle" role="status" aria-live="polite">Pick a starting slot.</p>
+      <ul class="place-list" id="placementOptions"></ul>
+      <div class="place-bench" id="placementBench"></div>
     </div>
-  </div>
+    <div class="sheet-foot">
+      <button type="button" class="bar-btn" id="placementCancelBtn">Decide later</button>
+      <button type="button" class="bar-btn" id="placementBenchBtn">Send to bench</button>
+    </div>
+  </dialog>
+
+  <dialog id="detailsSheet" class="sheet" aria-labelledby="detailsTitle">
+    <div class="sheet-head"><h2 id="detailsTitle">Player details</h2><button type="button" class="sheet-close" data-close-sheet aria-label="Close">×</button></div>
+    <div class="sheet-body">
+      <div class="detail-ratings">
+        <div><strong id="playerDetailOvr">—</strong><span>Overall</span></div>
+        <div><strong id="playerOff">—</strong><span>Offense</span></div>
+        <div><strong id="playerDef">—</strong><span>Defense</span></div>
+      </div>
+      <div class="detail-section"><h3 class="section-title">Season</h3>
+        <div class="detail-stats">
+          <div><strong id="playerPTS">—</strong><span>PPG</span></div>
+          <div><strong id="playerREB">—</strong><span>RPG</span></div>
+          <div><strong id="playerAST">—</strong><span>APG</span></div>
+          <div><strong id="playerSTL">—</strong><span>SPG</span></div>
+          <div><strong id="playerBLK">—</strong><span>BPG</span></div>
+          <div><strong id="playerFGP">—</strong><span>FG%</span></div>
+          <div><strong id="playerStart">—</strong><span>Opening</span></div>
+          <div><strong id="playerTier">—</strong><span>Tier</span></div>
+        </div>
+      </div>
+      <div class="detail-section"><h3 class="section-title">Rating by position</h3><div class="slot-fit-grid" id="playerSlotFits"></div></div>
+      <div class="detail-section"><h3 class="section-title">Playstyle</h3><div class="detail-tags" id="playerTags"></div></div>
+      <p class="muted" style="margin-top:14px;font-size:.8rem;">Ratings run 40–99. Position ratings include the out-of-position penalty.</p>
+    </div>
+  </dialog>
+
+  <dialog id="historySheet" class="drawer" aria-labelledby="historyTitle">
+    <div class="sheet-head"><h2 id="historyTitle">Draft history</h2><button type="button" class="sheet-close" data-close-sheet aria-label="Close">×</button></div>
+    <div class="sheet-body"><ol class="history-list" id="draftLog"></ol></div>
+  </dialog>
+
+  <dialog id="teamsSheet" class="drawer" aria-labelledby="teamsTitle">
+    <div class="sheet-head"><h2 id="teamsTitle">Teams</h2><button type="button" class="sheet-close" data-close-sheet aria-label="Close">×</button></div>
+    <div class="sheet-body"><ul class="team-list" id="teamsDrawerList"></ul></div>
+  </dialog>
 
   <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
   <script>
@@ -1041,6 +1101,61 @@ npm<!DOCTYPE html>
     }
 
     const LINEUP_SLOTS = ['PG', 'SG', 'SF', 'PF', 'C'];
+
+    // Names come from players and the CSV, so escape them before HTML insertion.
+    function esc(value) {
+      return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    // Best slot among `slots`; ties go to the player's listed positions in order.
+    function bestSlotFor(player, slots) {
+      const base = Math.round(player?.rating || 0);
+      const listed = [player?.position, ...(player?.listedPositions || [])].filter(Boolean);
+      const rank = slot => (listed.indexOf(slot) === -1 ? 99 : listed.indexOf(slot));
+      const rating = slot => Math.round(player?.slotRatings?.[slot] ?? base);
+      return [...slots].sort((a, b) => rating(b) - rating(a) || rank(a) - rank(b))[0] || null;
+    }
+
+    function avatarHtml(player) {
+      if (!player) return '';
+      const initials = esc(playerInitials(player.name));
+      return player.headshotUrl ? `<img src="${esc(player.headshotUrl)}" alt="" loading="lazy" data-initials="${initials}">` : initials;
+    }
+
+    // A missing ESPN headshot falls back to the player's initials.
+    document.addEventListener('error', event => {
+      const img = event.target;
+      if (img?.tagName === 'IMG' && img.dataset.initials !== undefined && img.parentElement) img.parentElement.textContent = img.dataset.initials;
+    }, true);
+
+    // Native <dialog> gives focus containment, Esc and an inert page. This
+    // wrapper remembers what opened each sheet and returns focus there.
+    const Sheets = {
+      open(id, trigger) {
+        const dialog = document.getElementById(id);
+        if (!dialog || dialog.open) return;
+        dialog._returnFocus = trigger || document.activeElement;
+        dialog.showModal();
+      },
+      close(id) {
+        const dialog = document.getElementById(id);
+        if (dialog?.open) dialog.close();
+      },
+      isOpen(id) {
+        return !!document.getElementById(id)?.open;
+      },
+      restoreFocus(dialog) {
+        const usable = el => el && el !== document.body && el.isConnected && !el.disabled && el.offsetParent !== null && typeof el.focus === 'function';
+        const target = dialog._returnFocus;
+        dialog._returnFocus = null;
+        if (document.querySelector('dialog[open]')) return;
+        if (usable(target)) { target.focus(); return; }
+        ['#bidBtn', '#choosePositionBtn', '#confirmLineupBtn', '#playAgainBtn', '#playerName', '#openHistoryBtn']
+          .map(selector => document.querySelector(selector))
+          .find(el => el && el.isConnected && !el.disabled && el.offsetParent !== null)
+          ?.focus();
+      }
+    };
 
     function normalizeNumber(value, fallback = 0) {
       const n = Number(value);
@@ -1753,10 +1868,8 @@ npm<!DOCTYPE html>
         document.getElementById('bidAmount').addEventListener('keypress', event => { if (event.key === 'Enter') this.submitBid(); });
         document.getElementById('readyOverlayBtn').addEventListener('click', () => this.readyForNextTurn());
         document.getElementById('readyToggleBtn').addEventListener('click', () => this.toggleReady());
-        document.getElementById('placementCancelBtn').addEventListener('click', () => {
-          document.getElementById('placementOverlay').classList.remove('active');
-          this.lineupReviewPendingPlayer = null;
-        });
+        document.getElementById('placementCancelBtn').addEventListener('click', () => Sheets.close('placementOverlay'));
+        this.bindDraftRoomControls();
         document.getElementById('maxPlayersSelect').addEventListener('change', event => {
           this.maxPlayers = Number(event.target.value);
           this.renderNameFields();
@@ -1881,6 +1994,7 @@ npm<!DOCTYPE html>
         this.pendingPlacement = state.pendingPlacement || null;
         this.auctionHistory = (state.auctionHistory || []).map(entry => ({ ...entry, player: hydratePlayer(entry.player) }));
         this.currentLineupEditor = state.lineupReviewTeamId || null;
+        this.lineupsLocked = state.lineupsLocked || [];
         const placement = state.lastPlacement;
         const placementKey = placement ? `${placement.playerId}:${placement.slot}:${placement.action}:${state.round}` : '';
         if (placement && placementKey !== this._lastOnlinePlacementKey) {
@@ -1895,9 +2009,9 @@ npm<!DOCTYPE html>
         }
         if (state.phase === 'lineup-review') {
           const team = this.players.find(item => item.id === state.lineupReviewTeamId);
-          if (team) this.renderLineupReview(team, team.id === this.socket?.id);
           this.showScreen('lineupReviewScreen');
-          document.getElementById('placementOverlay').classList.remove('active');
+          if (team) this.renderLineupReview(team, team.id === this.socket?.id);
+          Sheets.close('placementOverlay');
           this.lineupReviewPendingPlayer = null;
           return;
         }
@@ -1906,9 +2020,9 @@ npm<!DOCTYPE html>
         if (state.phase === 'placement' && state.pendingPlacement?.teamId === this.socket?.id) {
           const team = this.players.find(item => item.id === state.pendingPlacement.teamId);
           const player = team?.drafted.find(item => item.id === state.pendingPlacement.playerId);
-          if (team && player && !document.getElementById('placementOverlay').classList.contains('active')) this.openPlacementModal(team, player);
+          if (team && player && !Sheets.isOpen('placementOverlay')) this.openPlacementModal(team, player);
         } else {
-          document.getElementById('placementOverlay').classList.remove('active');
+          Sheets.close('placementOverlay');
         }
       }
 
@@ -2025,7 +2139,7 @@ npm<!DOCTYPE html>
         document.getElementById('lobbyMaxPlayers').textContent = this.maxPlayers;
         const names = this.getNameInputs();
         document.getElementById('lobbyJoined').textContent = names.length;
-        document.getElementById('lobbyPlayers').innerHTML = names.map((name, index) => `<div class="player-pill"><span>${name}</span><span class="status">${index === 0 ? 'host' : 'ready'}</span></div>`).join('');
+        document.getElementById('lobbyPlayers').innerHTML = names.map((name, index) => `<li class="lobby-team"><span class="tc-badge">${index + 1}</span><span class="tc-name">${esc(name)}</span><span class="status-chip ${index === 0 ? 'chip-lock' : 'chip-lead'}">${index === 0 ? 'Host' : 'Ready'}</span></li>`).join('');
         this.showScreen('lobbyScreen');
       }
 
@@ -2085,22 +2199,45 @@ npm<!DOCTYPE html>
       }
 
       renderLobby(room) {
+        const myId = this.socket?.id || '';
         document.getElementById('lobbyCodeBadge').textContent = room.code;
-        document.getElementById('lobbyMode').textContent = room.gameMode === 'fullRoster10' ? 'Full Roster 10' : 'Starters 5';
+        document.getElementById('lobbyMode').textContent = room.gameMode === 'fullRoster10' ? 'Roster 10' : 'Starters 5';
         document.getElementById('lobbyMaxPlayers').textContent = room.maxPlayers;
-        document.getElementById('lobbyJoined').textContent = `${room.players.length} / ${room.maxPlayers}`;
-        document.getElementById('lobbyPlayers').innerHTML = room.players.map(player => `<div class="player-pill"><span>${player.name}</span><span class="status">${player.isHost ? 'host' : player.ready ? 'ready' : 'waiting'}</span></div>`).join('');
+        document.getElementById('lobbyJoined').textContent = `${room.players.length}/${room.maxPlayers}`;
+        const seats = room.players.map((player, index) => {
+          const status = player.isHost ? ['chip-lock', 'Host'] : player.ready ? ['chip-lead', 'Ready'] : ['chip-muted', 'Not ready'];
+          return `<li class="lobby-team"><span class="tc-badge">${index + 1}</span><span class="tc-name" title="${esc(player.name)}">${esc(player.name)}</span>${player.id === myId ? '<span class="tc-you">You</span>' : ''}<span class="status-chip ${status[0]}">${status[1]}</span></li>`;
+        });
+        for (let seat = room.players.length; seat < room.maxPlayers; seat++) {
+          seats.push(`<li class="lobby-team open"><span class="tc-badge">${seat + 1}</span><span class="tc-name">Open seat</span></li>`);
+        }
+        document.getElementById('lobbyPlayers').innerHTML = seats.join('');
         const startButton = document.getElementById('startFromLobbyBtn');
-        const isHost = room.hostId === (this.socket?.id || '');
+        const isHost = room.hostId === myId;
         const roomFull = room.players.length === room.maxPlayers;
         const startBlocked = !isHost || !roomFull;
         startButton.disabled = startBlocked;
+        startButton.hidden = !isHost;
         startButton.setAttribute('aria-disabled', String(startBlocked));
+        const me = room.players.find(player => player.id === myId);
+        const readyButton = document.getElementById('readyToggleBtn');
+        readyButton.hidden = !me || me.isHost;
+        readyButton.textContent = me?.ready ? 'Ready ✓' : 'Mark ready';
+        readyButton.setAttribute('aria-pressed', String(!!me?.ready));
         document.getElementById('lobbyStartHint').textContent = !isHost
           ? 'Waiting for the host to start.'
           : !roomFull
             ? `Waiting for ${room.maxPlayers - room.players.length} more player${room.maxPlayers - room.players.length === 1 ? '' : 's'}. The draft starts automatically when the room is full.`
             : 'Starting the shared draft…';
+        this.renderActionBar();
+      }
+
+      notifyLobby(message) {
+        const notice = document.getElementById('lobbyNotice');
+        if (!notice) return;
+        notice.textContent = message;
+        clearTimeout(this._lobbyNoticeTimer);
+        this._lobbyNoticeTimer = setTimeout(() => { notice.textContent = ''; }, 2400);
       }
 
       startRoomDraft() {
@@ -2125,21 +2262,19 @@ npm<!DOCTYPE html>
       copyRoomCode() {
         if (!this.room?.code) return;
         navigator.clipboard.writeText(this.room.code).then(() => {
-          this.showError('Room code copied to clipboard');
-          setTimeout(() => this.showError(''), 1600);
-        }).catch(() => this.showError('Failed to copy room code'));
+          this.notifyLobby('Room code copied.');
+        }).catch(() => this.notifyLobby('Could not copy the code. Read it out instead.'));
       }
 
       shareRoomLink() {
         if (!this.room?.code) return;
         const url = `${window.location.origin}${window.location.pathname}?room=${this.room.code}`;
         if (navigator.share) {
-          navigator.share({ title: 'NBA Auction Draft Room', text: `Join my room: ${this.room.code}`, url });
+          navigator.share({ title: 'NBA Auction Draft Room', text: `Join my room: ${this.room.code}`, url }).catch(() => {});
         } else {
           navigator.clipboard.writeText(url).then(() => {
-            this.showError('Room link copied to clipboard');
-            setTimeout(() => this.showError(''), 1600);
-          }).catch(() => this.showError('Failed to copy room link'));
+            this.notifyLobby('Invite link copied.');
+          }).catch(() => this.notifyLobby('Could not copy the invite link.'));
         }
       }
 
@@ -2369,35 +2504,137 @@ npm<!DOCTYPE html>
         return { ok: false, reason: 'No valid place for displaced player' };
       }
 
-      openPlacementModal(team, player) {
-        const title = document.getElementById('placementTitle');
-        const subtitle = document.getElementById('placementSubtitle');
+      openPlacementModal(team, player, trigger = null) {
+        ensureTeamShape(team);
+        const reviewing = !!this.lineupReviewPendingPlayer;
         const options = document.getElementById('placementOptions');
         const benchBtn = document.getElementById('placementBenchBtn');
-        title.textContent = `Place ${player.name}`;
-        subtitle.textContent = 'Choose any starter slot or bench this player.';
-        const baseOvr = player.rating ?? player.base_ovr ?? 0;
+        const baseOvr = Math.round(player.rating ?? player.base_ovr ?? 0);
+        const slotOvr = slot => Math.round(player.slotRatings?.[slot] ?? baseOvr);
+        const positions = [player.position, ...(player.listedPositions || [])].filter((pos, index, list) => pos && list.indexOf(pos) === index).join('/');
+        document.getElementById('placementTitle').textContent = reviewing ? `Move ${player.name}` : 'Choose a position';
+        document.getElementById('placementPlayer').innerHTML = `<div class="place-player"><span class="lr-avatar">${avatarHtml(player)}</span><div style="min-width:0;"><strong class="place-name">${esc(player.name)}</strong><span class="place-meta">${esc(positions || '—')} · ${esc(player.team || '—')} · ${baseOvr} OVR</span></div>${player.price ? `<strong class="place-price" aria-label="Price">$${player.price}</strong>` : ''}</div>`;
+        this.setPlacementError('');
+        const openSlots = LINEUP_SLOTS.filter(slot => !team.lineup[slot]);
+        const bestOpen = bestSlotFor(player, openSlots);
         options.innerHTML = LINEUP_SLOTS.map(slot => {
-          const slotOvr = player.slotRatings?.[slot] ?? baseOvr;
-          const penalty = Math.max(0, baseOvr - slotOvr);
-          const fitText = penalty === 0 ? 'natural fit' : `-${penalty} penalty`;
-          const fitClass = penalty === 0 ? 'good' : 'warn';
+          const rating = slotOvr(slot);
+          const penalty = Math.max(0, baseOvr - rating);
+          const fitText = penalty === 0 ? 'Natural fit' : `−${penalty} fit`;
           const occupant = team.lineup[slot];
-          return `
-            <button class="placement-option position-card" data-slot="${slot}">
-              <div class="position-slot">${slot}</div>
-              <div class="position-ovr">${slotOvr}</div>
-              <div class="position-fit ${fitClass}">${fitText}</div>
-              <div class="position-occupant">${occupant ? `Replaces ${occupant.name}` : 'Empty slot'}</div>
-            </button>`;
+          const isSelf = occupant?.id === player.id;
+          const occupantRating = occupant ? Math.round(occupant.slotRatings?.[slot] ?? occupant.rating ?? 0) : 0;
+          const heading = isSelf ? 'Current slot' : occupant ? `Replaces ${occupant.name}` : slot === bestOpen ? 'Open · best fit' : 'Open';
+          const detail = isSelf ? 'Already here' : occupant ? `${occupantRating} here now · moves to another slot or the bench` : 'Empty slot';
+          return `<li><button type="button" class="place-option ${slot === bestOpen ? 'best' : ''}" data-slot="${slot}" ${isSelf ? 'disabled' : ''} aria-label="${slot}, ${rating} rating, ${fitText}. ${esc(heading)}."><span class="po-slot">${slot}</span><span class="po-copy"><strong>${esc(heading)}</strong><span>${esc(detail)}</span></span><span class="po-rating"><strong>${rating}</strong><span class="${penalty ? 'po-fit-warn' : 'po-fit-good'}">${fitText}</span></span></button></li>`;
         }).join('');
-        options.querySelectorAll('.placement-option').forEach((btn, index) => {
-          btn.style.setProperty('--stagger-index', index);
-          btn.addEventListener('click', () => this.finalizePlacement(team.id, player, btn.dataset.slot));
-        });
+        options.querySelectorAll('.place-option').forEach(btn => btn.addEventListener('click', () => this.finalizePlacement(team.id, player, btn.dataset.slot)));
+        const benchLimit = this.getBenchLimit(team);
+        const bench = team.bench || [];
+        const onBench = bench.some(item => item.id === player.id);
+        document.getElementById('placementBench').innerHTML = benchLimit || bench.length
+          ? `<div class="bench-head"><span>Bench</span><span>${bench.length}/${benchLimit}</span></div>${bench.length ? `<ul class="bench-list">${bench.map(item => `<li><div class="lineup-row" title="${esc(item.name)}"><span class="lr-slot">BN</span><span class="lr-avatar">${avatarHtml(item)}</span><span class="lr-copy"><strong>${esc(item.name)}</strong><span>${esc(item.position || '—')}</span></span><span class="lr-rating">${Math.round(item.rating || 0)}</span></div></li>`).join('')}</ul>` : '<p class="empty-note">Bench is empty.</p>'}`
+          : '';
+        benchBtn.hidden = !benchLimit || onBench;
+        benchBtn.disabled = bench.length >= benchLimit;
+        benchBtn.textContent = bench.length >= benchLimit ? 'Bench full' : 'Send to bench';
         benchBtn.onclick = () => this.finalizePlacement(team.id, player, 'BN');
-        document.getElementById('placementCancelBtn').style.display = 'inline-flex';
-        document.getElementById('placementOverlay').classList.add('active');
+        document.getElementById('placementCancelBtn').textContent = reviewing ? 'Cancel' : 'Decide later';
+        Sheets.open('placementOverlay', trigger);
+        (options.querySelector('.place-option.best') || options.querySelector('.place-option:not(:disabled)'))?.focus();
+      }
+
+      setPlacementError(message) {
+        const hint = document.getElementById('placementSubtitle');
+        hint.classList.toggle('error', !!message);
+        hint.textContent = message || (this.lineupReviewPendingPlayer
+          ? 'Choose a new slot. Anyone already there moves to their next best slot or the bench.'
+          : 'Pick a starting slot. Fit penalties show before you choose.');
+      }
+
+      pendingPlacementTeam() {
+        return this.pendingPlacement ? this.players.find(team => team.id === this.pendingPlacement.teamId) || null : null;
+      }
+
+      pendingPlacementPlayer() {
+        const pending = this.pendingPlacement;
+        if (!pending) return null;
+        if (pending.player) return pending.player;
+        return this.pendingPlacementTeam()?.drafted.find(player => player.id === pending.playerId) || null;
+      }
+
+      viewerTeam() {
+        if (this.mode !== 'same') return this.players.find(team => team.id === this.socket?.id) || null;
+        if (this.pendingPlacement) return this.pendingPlacementTeam() || this.currentPlayer;
+        return this.currentPlayer || null;
+      }
+
+      isViewer(team) {
+        return this.mode !== 'same' && !!team && team.id === this.socket?.id;
+      }
+
+      isOutbid(team) {
+        if (!team || this.pendingPlacement || !this._lotLeaders || this._leadersLot !== this.currentAuctionPlayer?.id) return false;
+        return this._lotLeaders.has(team.id) && this.highestBidder?.id !== team.id;
+      }
+
+      isViewerTurn() {
+        if (!this.currentPlayer || !this.currentAuctionPlayer || this.pendingPlacement) return false;
+        return this.mode === 'same' || this.currentPlayer.id === this.socket?.id;
+      }
+
+      canViewerPlace() {
+        const team = this.pendingPlacementTeam();
+        return !!team && (this.mode === 'same' || team.id === this.socket?.id);
+      }
+
+      lockedTeamIds() {
+        if (this.mode !== 'same') return this.lineupsLocked || [];
+        return (this.lineupReviewOrder || []).slice(0, this.preSimLineupIndex).map(team => team.id);
+      }
+
+      teamLiveOvr(team) {
+        // A roster OVR, not a win prediction: real ratings after any position
+        // penalty. Chemistry and matchups stay inside the simulation.
+        const starters = Object.values(team.lineup || {}).filter(Boolean);
+        const bench = team.bench || [];
+        if (!starters.length) return '—';
+        const starterOvr = starters.reduce((sum, player) => sum + (player.slotRatings?.[player.slot] ?? player.rating ?? 0), 0) / starters.length;
+        const benchOvr = bench.length ? bench.reduce((sum, player) => sum + (player.rating ?? 0), 0) / bench.length : 0;
+        return Math.round(this.gameMode === 'fullRoster10' && bench.length ? starterOvr * 0.8 + benchOvr * 0.2 : starterOvr);
+      }
+
+      renderLineupBoard(team, { interactive = false, highlightSlot = null } = {}) {
+        return LINEUP_SLOTS.map(slot => {
+          const player = team.lineup?.[slot];
+          if (!player) {
+            return `<li><div class="lineup-row empty"><span class="lr-slot">${slot}</span><span class="lr-avatar" aria-hidden="true">+</span><span class="lr-copy"><strong>Open ${slot}</strong><span>No player yet</span></span><span class="lr-rating">—</span></div></li>`;
+          }
+          const rating = Math.round(player.slotRatings?.[slot] ?? player.rating ?? 0);
+          const penalty = Math.max(0, Math.round((player.rating ?? rating) - rating));
+          const fit = penalty ? `<em class="fit-warn">−${penalty} out of position</em>` : '<em class="fit-good">Natural fit</em>';
+          const price = player.price ? ` · $${player.price}` : '';
+          const tag = interactive ? 'button' : 'div';
+          const attrs = interactive ? `type="button" data-review-player="${esc(player.id)}" aria-label="${slot}: ${esc(player.name)}, ${rating}. Move player."` : '';
+          return `<li><${tag} ${attrs} class="lineup-row ${highlightSlot === slot ? 'flash' : ''}" title="${esc(player.name)}"><span class="lr-slot">${slot}</span><span class="lr-avatar">${avatarHtml(player)}</span><span class="lr-copy"><strong>${esc(player.name)}</strong><span>${esc(player.position || '—')}${price} · ${fit}</span></span><span class="lr-rating">${rating}</span></${tag}></li>`;
+        }).join('');
+      }
+
+      renderBench(team, { interactive = false } = {}) {
+        const bench = team.bench || [];
+        const limit = this.getBenchLimit(team);
+        if (!limit && !bench.length) return '';
+        const total = Math.max(limit, bench.length);
+        const tiles = Array.from({ length: total }, (_, index) => {
+          const player = bench[index];
+          if (!player) return '<li><div class="bench-tile empty">BN</div></li>';
+          const tag = interactive ? 'button' : 'div';
+          const rating = Math.round(player.rating || 0);
+          const attrs = interactive ? `type="button" data-review-player="${esc(player.id)}" aria-label="Bench: ${esc(player.name)}, ${rating}. Move player."` : '';
+          const shortName = String(player.name || '').split(' ').slice(-1)[0];
+          return `<li><${tag} ${attrs} class="bench-tile" title="${esc(player.name)} · ${esc(player.position || '—')} · ${rating}"><span class="lr-avatar">${avatarHtml(player)}</span><strong>${esc(shortName)}</strong><b>${rating}</b></${tag}></li>`;
+        }).join('');
+        return `<div class="bench-head"><span>Bench</span><span>${bench.length}/${total}</span></div><ul class="bench-row">${tiles}</ul>`;
       }
 
       beginLineupReview() {
@@ -2422,32 +2659,45 @@ npm<!DOCTYPE html>
       renderLineupReview(team, canEdit) {
         const teamIndex = this.players.findIndex(item => item.id === team.id) + 1;
         document.getElementById('lineupReviewBadge').textContent = String(teamIndex);
-        document.getElementById('lineupReviewTeamName').textContent = team.name;
-        document.getElementById('lineupReviewMeta').textContent = `${team.drafted.length}/${this.rosterSize} drafted · $${team.budget} remaining`;
+        const nameEl = document.getElementById('lineupReviewTeamName');
+        nameEl.textContent = team.name;
+        nameEl.title = team.name;
+        document.getElementById('lineupReviewMeta').textContent = `${team.drafted.length}/${this.rosterSize} drafted · $${team.budget} left`;
         document.getElementById('lineupReviewTitle').textContent = canEdit
-          ? `${team.name}: set the final lineup used in the series.`
+          ? (this.mode === 'same' ? 'Your final lineup. Tap a player to move them, then lock it.' : 'Your final lineup. Tap a player to move them, then lock it.')
           : `${team.name} is setting their final lineup.`;
-        const starters = document.getElementById('lineupReviewStarters');
-        starters.innerHTML = ['PG', 'SG', 'SF', 'PF', 'C'].map(slot => {
-          const player = team.lineup[slot];
-          const value = player ? Math.round(player.slotRatings?.[slot] ?? player.rating ?? 0) : '—';
-          return `<button class="placement-option position-card" data-review-player="${player?.id || ''}" ${player && canEdit ? '' : 'disabled'}><div class="position-slot">${slot}</div><div class="position-ovr">${value}</div><div class="position-fit ${player ? 'good' : 'warn'}">${player ? player.name : 'Empty'}</div></button>`;
+        const starters = Object.values(team.lineup).filter(Boolean);
+        const avg = starters.length ? Math.round(starters.reduce((sum, player) => sum + (player.slotRatings?.[player.slot] ?? player.rating ?? 0), 0) / starters.length) : '—';
+        document.getElementById('startersMeta').innerHTML = `${starters.length}/5 · Slot OVR <b>${avg}</b>`;
+        document.getElementById('lineupReviewStarters').innerHTML = this.renderLineupBoard(team, { interactive: canEdit, highlightSlot: this._reviewFlashSlot || null });
+        this._reviewFlashSlot = null;
+        document.getElementById('lineupReviewBench').innerHTML = this.renderBench(team, { interactive: canEdit });
+        const locked = new Set(this.lockedTeamIds());
+        document.getElementById('lockStrip').innerHTML = this.players.map((item, index) => {
+          const isCurrent = item.id === team.id;
+          const status = locked.has(item.id) ? ['chip-lock', 'Locked'] : isCurrent ? ['chip-turn', canEdit ? 'Your turn' : 'Setting lineup'] : ['chip-muted', 'Waiting'];
+          return `<li class="lock-item ${isCurrent ? 'is-current' : ''}"><span class="tc-badge">${index + 1}</span><span class="tc-name" title="${esc(item.name)}">${esc(item.name)}</span>${this.isViewer(item) ? '<span class="tc-you">You</span>' : ''}<span class="status-chip ${status[0]}">${status[1]}</span></li>`;
         }).join('');
-        const bench = team.bench || [];
-        document.getElementById('lineupReviewBench').innerHTML = bench.length
-          ? bench.map(player => `<button class="player-pill" data-review-player="${player.id}" ${canEdit ? '' : 'disabled'}><span>${player.name}</span><span class="status">${player.position || 'BN'} · ${Math.round(player.rating || 0)}</span></button>`).join('')
-          : '<div class="muted">No bench players.</div>';
-        const allPlayers = [...Object.values(team.lineup).filter(Boolean), ...bench];
-        document.getElementById('lineupReviewDetail').innerHTML = allPlayers.map(player => `<button class="player-pill" data-review-player="${player.id}" ${canEdit ? '' : 'disabled'}><span>${player.name}</span><span class="status">PG ${Math.round(player.slotRatings?.PG ?? player.rating ?? 0)} · SG ${Math.round(player.slotRatings?.SG ?? player.rating ?? 0)} · SF ${Math.round(player.slotRatings?.SF ?? player.rating ?? 0)} · PF ${Math.round(player.slotRatings?.PF ?? player.rating ?? 0)} · C ${Math.round(player.slotRatings?.C ?? player.rating ?? 0)}</span></button>`).join('');
-        document.querySelectorAll('[data-review-player]').forEach(button => button.addEventListener('click', () => {
-          if (canEdit && button.dataset.reviewPlayer) this.rearrangePlayer(team.id, button.dataset.reviewPlayer);
+        const allPlayers = [...LINEUP_SLOTS.map(slot => team.lineup[slot]).filter(Boolean), ...(team.bench || [])];
+        document.getElementById('lineupReviewDetail').innerHTML = allPlayers.length
+          ? `<table class="rating-table"><thead><tr><th scope="col">Player</th>${LINEUP_SLOTS.map(slot => `<th scope="col">${slot}</th>`).join('')}</tr></thead><tbody>${allPlayers.map(player => {
+              const values = LINEUP_SLOTS.map(slot => Math.round(player.slotRatings?.[slot] ?? player.rating ?? 0));
+              const best = Math.max(...values);
+              return `<tr><th scope="row" title="${esc(player.name)}">${esc(player.name)}</th>${values.map(value => `<td class="${value === best ? 'best' : ''}">${value}</td>`).join('')}</tr>`;
+            }).join('')}</tbody></table>`
+          : '<p class="empty-note">No players drafted.</p>';
+        document.querySelectorAll('#lineupReviewScreen [data-review-player]').forEach(button => button.addEventListener('click', () => {
+          if (canEdit && button.dataset.reviewPlayer) this.rearrangePlayer(team.id, button.dataset.reviewPlayer, button);
         }));
         document.getElementById('bestLineupBtn').disabled = !canEdit;
         document.getElementById('resetLineupBtn').disabled = !canEdit;
         document.getElementById('confirmLineupBtn').disabled = !canEdit;
+        document.querySelector('#barReview .bar-buttons').hidden = !canEdit;
         document.getElementById('lineupReviewHint').textContent = canEdit
-          ? 'Click a player to move them. Slot OVR includes the position adjustment.'
-          : 'Waiting for this player to lock their lineup.';
+          ? (starters.length === 5 ? 'All five starters set. Lock when ready.' : `Fill ${5 - starters.length} more starting slot${5 - starters.length === 1 ? '' : 's'}, or use Best Lineup.`)
+          : `Waiting for ${team.name} to lock their lineup.`;
+        this.renderRoomHeader();
+        this.renderActionBar();
       }
 
       detachPlayerFromTeam(team, playerId) {
@@ -2488,12 +2738,12 @@ npm<!DOCTYPE html>
         return { ok: true, score: best.score };
       }
 
-      rearrangePlayer(teamId, playerId) {
+      rearrangePlayer(teamId, playerId, trigger = null) {
         const team = this.players.find(item => item.id === teamId);
         const player = [...Object.values(team?.lineup || {}).filter(Boolean), ...(team?.bench || [])].find(item => item.id === playerId);
         if (!team || !player) return;
         this.lineupReviewPendingPlayer = { teamId, playerId };
-        this.openPlacementModal(team, player);
+        this.openPlacementModal(team, player, trigger);
       }
 
       moveExistingPlayer(team, player, slot) {
@@ -2513,8 +2763,8 @@ npm<!DOCTYPE html>
           return;
         }
         const result = this.optimizeBestLineup(team);
-        document.getElementById('lineupReviewHint').textContent = result.ok ? `Best legal lineup set · ${Math.round(result.score)} total slot OVR.` : result.reason;
         this.renderLineupReview(team, true);
+        document.getElementById('lineupReviewHint').textContent = result.ok ? `Best legal lineup set · ${Math.round(result.score)} total slot OVR.` : result.reason;
       }
 
       resetCurrentLineup() {
@@ -2547,7 +2797,7 @@ npm<!DOCTYPE html>
         if (!nextTeam) { void this.endGame(); return; }
         this.pendingOverlayAction = () => this.showLineupReviewTurn();
         document.getElementById('passMessage').textContent = `Pass the device to ${nextTeam.name} for final lineup setup.`;
-        this.overlay.classList.add('active');
+        Sheets.open('passOverlay');
       }
 
       finalizePlacement(teamId, player, slot) {
@@ -2555,24 +2805,22 @@ npm<!DOCTYPE html>
           const reviewPlayer = this.lineupReviewPendingPlayer;
           if (this.mode !== 'same') {
             this.socket?.emit('lineup:move', { code: this.roomCode, playerId: reviewPlayer.playerId, slot }, response => {
-              if (!response?.ok) document.getElementById('placementSubtitle').textContent = response?.error || 'Move could not be saved.';
+              if (!response?.ok) this.setPlacementError(response?.error || 'Move could not be saved.');
             });
             return;
           }
           const team = this.players.find(item => item.id === reviewPlayer.teamId);
           const result = team ? this.moveExistingPlayer(team, player, slot) : { ok: false, reason: 'Team not found' };
-          if (!result.ok) { document.getElementById('placementSubtitle').textContent = result.reason || 'Move could not be saved.'; return; }
+          if (!result.ok) { this.setPlacementError(result.reason || 'Move could not be saved.'); return; }
           this.lineupReviewPendingPlayer = null;
-          document.getElementById('placementOverlay').classList.remove('active');
+          this._reviewFlashSlot = slot;
+          Sheets.close('placementOverlay');
           this.renderLineupReview(team, true);
           return;
         }
         if (this.mode !== 'same') {
           this.socket?.emit('draft:place', { code: this.roomCode, slot }, response => {
-            if (!response?.ok) {
-              const subtitle = document.getElementById('placementSubtitle');
-              subtitle.textContent = response?.error || 'Placement could not be saved.';
-            }
+            if (!response?.ok) this.setPlacementError(response?.error || 'Placement could not be saved.');
           });
           return;
         }
@@ -2580,13 +2828,12 @@ npm<!DOCTYPE html>
         if (!team) return;
         const result = this.placePlayerInSlot(team, player, slot);
         if (!result.ok) {
-          const subtitle = document.getElementById('placementSubtitle');
-          subtitle.textContent = `Move failed: ${result.reason}. Choose a different slot or bench destination.`;
+          this.setPlacementError(`Move failed: ${result.reason}. Choose a different slot or the bench.`);
           return;
         }
 
-        document.getElementById('placementOverlay').classList.remove('active');
         this.pendingPlacement = null;
+        Sheets.close('placementOverlay');
         this.renderSidebar(slot);
         this.showDraftMessage(this.formatPlacementMessage(player, slot, result.action));
         this.round += 1;
@@ -2631,15 +2878,16 @@ npm<!DOCTYPE html>
       }
 
       submitBid() {
+        if (!this.isViewerTurn()) return;
         const bidInput = document.getElementById('bidAmount');
         const bid = Number(bidInput.value);
-        if (!bid || bid <= 0) { this.showBidError('Enter a valid bid amount.'); return; }
+        if (!bid || bid <= 0 || !Number.isInteger(bid)) { this.showBidError('Enter a whole-dollar bid.'); return; }
         const cap = this.maxBid(this.currentPlayer);
-        if (bid > cap) { this.showBidError(`Your maximum legal bid is $${cap}; the rest is reserved for open slots.`); return; }
-        if (bid <= this.highestBid) { this.showBidError(`Bid at least $${this.highestBid + 1}.`); return; }
+        if (bid > cap) { this.showBidError(`$${bid} rejected: your max is $${cap}; the rest is held for open roster spots.`); return; }
+        if (bid <= this.highestBid) { this.showBidError(`$${bid} rejected: bid at least $${this.highestBid + 1}.`); return; }
         if (this.mode !== 'same') {
           this.socket?.emit('draft:bid', { code: this.roomCode, bid }, response => {
-            if (!response?.ok) this.showBidError(response?.error || 'Bid was not accepted.');
+            if (!response?.ok) this.showBidError(`$${bid} rejected: ${response?.error || 'bid was not accepted.'}`);
           });
           return;
         }
@@ -2664,6 +2912,7 @@ npm<!DOCTYPE html>
         const amount = shortcut === 'max' ? cap : nextBid + Number(shortcut) - 1;
         document.getElementById('bidAmount').value = Math.min(cap, amount);
         this.showBidError(cap < nextBid ? 'No legal raise remains with your required reserve.' : '');
+        this.updateBidButton();
       }
 
       fold() {
@@ -2713,6 +2962,7 @@ npm<!DOCTYPE html>
 
           this.pendingPlacement = { teamId: winner.id, player: wonPlayer };
           this.nominationIndex = this.getNextEligibleNominatorIndex(this.nominationIndex + 1);
+          this.updateDraftUI();
           this.openPlacementModal(winner, wonPlayer);
           return;
         }
@@ -2769,13 +3019,14 @@ npm<!DOCTYPE html>
       updateDraftUI() {
         this.renderSidebar();
         this.renderDraftLog();
-        if (!this.currentPlayer) return;
+        this.renderRoomHeader();
+        const player = this.currentAuctionPlayer;
+        if (!this.currentPlayer || !player) { this.renderActionBar(); return; }
         document.getElementById('roundNum').textContent = this.round;
-        document.getElementById('currentTurnDisplay').textContent = `${this.currentPlayer.name}'s turn`;
-        
+
         const bidDisplayEl = document.getElementById('highestBid');
-        const currentBidStr = this.highestBid > 0 ? `$${this.highestBid}` : '$0';
-        if (bidDisplayEl && bidDisplayEl.textContent !== currentBidStr) {
+        const currentBidStr = `$${this.highestBid || 0}`;
+        if (bidDisplayEl.textContent !== currentBidStr) {
           bidDisplayEl.textContent = currentBidStr;
           if (this.highestBid > 0) {
             bidDisplayEl.classList.remove('bid-pop');
@@ -2783,118 +3034,314 @@ npm<!DOCTYPE html>
             bidDisplayEl.classList.add('bid-pop');
           }
         }
-        
-        const cap = this.maxBid(this.currentPlayer);
         const nextLegalBid = this.highestBid + 1;
-        const bidInput = document.getElementById('bidAmount');
-        bidInput.min = nextLegalBid;
-        bidInput.placeholder = `Bid $${nextLegalBid}+`;
-        document.getElementById('bidMeta').textContent = `BUDGET $${this.currentPlayer.budget} · MAX LEGAL BID $${cap}`;
-        const leader = document.getElementById('bidLeader');
-        if (leader) leader.textContent = this.highestBidder ? `• LEADING: ${this.highestBidder.name.toUpperCase()}` : '• OPENING BID';
-        const nominator = this.players[this.nominationIndex];
-        document.getElementById('auctionStatus').textContent = this.currentAuctionPlayer ? `Auctioning ${this.currentAuctionPlayer.name} · ${this.currentAuctionPlayer.team} · ${this.activeAuctionPlayers.length} bidders active` : 'No players left';
-        
-        const player = this.currentAuctionPlayer;
-        if (player) {
-          if (this._lastAuctionPlayerId !== player.id) {
-            this._lastAuctionPlayerId = player.id;
-            const playerCard = document.querySelector('.player-card');
-            if (playerCard) {
-              playerCard.classList.remove('reveal-enter');
-              void playerCard.offsetWidth;
-              playerCard.classList.add('reveal-enter');
-            }
-          }
+        const leader = this.highestBidder;
+        if (this._leadersLot !== player.id) { this._leadersLot = player.id; this._lotLeaders = new Set(); }
+        if (leader && this.highestBid > 0) this._lotLeaders.add(leader.id);
+        const viewer = this.viewerTeam();
+        const viewerOutbid = this.isOutbid(viewer);
+        document.getElementById('bidLeader').innerHTML = leader
+          ? `<span class="status-chip chip-lead">Leading bid</span><span class="leader-name" title="${esc(leader.name)}">${this.isViewer(leader) ? 'You' : esc(leader.name)}</span>${viewerOutbid ? `<span class="status-chip chip-outbid">${this.mode === 'same' ? `${esc(viewer.name)} was outbid` : 'You were outbid'}</span>` : ''}`
+          : `<span class="status-chip chip-muted">Opening bid</span><span class="leader-sub">No bids yet · opens at $${nextLegalBid}</span>`;
+        document.querySelector('.lot-price').classList.toggle('has-leader', !!leader);
+        const activeCount = this.activeAuctionPlayers.length;
+        document.getElementById('lotBidders').textContent = `· ${activeCount} bidder${activeCount === 1 ? '' : 's'} left`;
+
+        if (this._lastAuctionPlayerId !== player.id) {
+          this._lastAuctionPlayerId = player.id;
+          const lotCard = document.getElementById('lotCard');
+          lotCard.classList.remove('reveal-enter');
+          void lotCard.offsetWidth;
+          lotCard.classList.add('reveal-enter');
           const playerPhoto = document.getElementById('playerPhoto');
-          const showInitials = () => { playerPhoto.textContent = playerInitials(player.name); };
-          playerPhoto.replaceChildren();
-          if (player.headshotUrl) {
-            const image = new Image();
-            image.src = player.headshotUrl;
-            image.alt = '';
-            image.addEventListener('error', showInitials, { once: true });
-            playerPhoto.append(image);
-          } else {
-            showInitials();
-          }
-          document.getElementById('playerPos').textContent = player.position || '—';
-          document.getElementById('playerTier').textContent = player.tier || '—';
-          document.getElementById('playerName').textContent = player.name;
-          document.getElementById('playerTeam').textContent = player.team || '—';
-          document.getElementById('playerTags').innerHTML = (player.styles || []).map(tag => `<span class="tag">${tag}</span>`).join('');
-          document.getElementById('playerOvr').textContent = player.rating ? `${player.rating}` : '—';
-          document.getElementById('playerOff').textContent = player.off_rating ? `${Math.round(player.off_rating)}` : '—';
-          document.getElementById('playerDef').textContent = player.def_rating ? `${Math.round(player.def_rating)}` : '—';
-          const formatSeasonStat = value => Number.isFinite(value) ? value.toFixed(1) : '—';
-          document.getElementById('playerPTS').textContent = formatSeasonStat(player.ppg);
-          document.getElementById('playerREB').textContent = formatSeasonStat(player.rpg);
-          document.getElementById('playerAST').textContent = formatSeasonStat(player.apg);
-          document.getElementById('playerSTL').textContent = formatSeasonStat(player.stl);
-          document.getElementById('playerBLK').textContent = formatSeasonStat(player.blk);
-          document.getElementById('playerFGP').textContent = Number.isFinite(player.fgPct) ? `${(player.fgPct * 100).toFixed(1)}%` : '—';
-          document.getElementById('playerStart').textContent = `$${player.starting_price || 1}`;
-          const openSlots = LINEUP_SLOTS.filter(slot => !this.currentPlayer.lineup[slot]);
-          const slotsToCompare = openSlots.length ? openSlots : LINEUP_SLOTS;
-          const bestSlot = slotsToCompare.sort((a, b) => (player.slotRatings?.[b] || 0) - (player.slotRatings?.[a] || 0))[0];
-          const bestRating = player.slotRatings?.[bestSlot] ?? player.rating;
-          const penalty = Math.max(0, (player.rating || 0) - bestRating);
-          const market = Math.max(1, Math.round((player.rating - 60) / 8));
-          const current = this.highestBid || player.starting_price || 1;
-          const value = current <= market ? 'bargain' : current <= market + 2 ? 'fair value' : 'premium price';
-          document.getElementById('fitPreview').innerHTML = `<strong>Best fit:</strong> <b>${bestSlot}</b> at ${bestRating}${penalty ? ` (−${penalty})` : ''} · Market ${market} · <b>${value}</b> for ${this.currentPlayer.name}.`;
+          playerPhoto.innerHTML = avatarHtml(player);
+          if (Sheets.isOpen('detailsSheet')) Sheets.close('detailsSheet');
         }
-        const isMyOnlineTurn = this.mode === 'same' || this.currentPlayer?.id === this.socket?.id;
-        document.getElementById('bidBtn').disabled = !isMyOnlineTurn || this.currentPlayer.budget <= 0 || cap < nextLegalBid;
-        document.getElementById('foldBtn').disabled = !isMyOnlineTurn;
+        document.getElementById('playerName').textContent = player.name;
+        document.getElementById('detailsTitle').textContent = player.name;
+        document.getElementById('playerPos').textContent = player.position || '—';
+        const altPositions = (player.listedPositions || []).filter(pos => pos && pos !== player.position);
+        document.getElementById('playerAltPos').innerHTML = altPositions.map(pos => `<span class="pos-pill alt" title="Also plays ${pos}">${pos}</span>`).join('');
+        document.getElementById('playerTeam').textContent = player.team || '—';
+        document.getElementById('playerOvr').textContent = player.rating ? `${player.rating}` : '—';
+        document.getElementById('playerDetailOvr').textContent = player.rating ? `${player.rating}` : '—';
+        document.getElementById('playerTier').textContent = player.tier || '—';
+        document.getElementById('playerTags').innerHTML = (player.styles || []).map(tag => `<span class="tag">${esc(tag)}</span>`).join('') || '<span class="muted">—</span>';
+        document.getElementById('playerOff').textContent = player.off_rating ? `${Math.round(player.off_rating)}` : '—';
+        document.getElementById('playerDef').textContent = player.def_rating ? `${Math.round(player.def_rating)}` : '—';
+        const formatSeasonStat = value => Number.isFinite(value) ? value.toFixed(1) : '—';
+        document.getElementById('playerPTS').textContent = formatSeasonStat(player.ppg);
+        document.getElementById('playerREB').textContent = formatSeasonStat(player.rpg);
+        document.getElementById('playerAST').textContent = formatSeasonStat(player.apg);
+        document.getElementById('playerSTL').textContent = formatSeasonStat(player.stl);
+        document.getElementById('playerBLK').textContent = formatSeasonStat(player.blk);
+        document.getElementById('playerFGP').textContent = Number.isFinite(player.fgPct) ? `${(player.fgPct * 100).toFixed(1)}%` : '—';
+        document.getElementById('playerStart').textContent = `$${player.starting_price || 1}`;
+        const base = Math.round(player.rating || 0);
+        document.getElementById('playerSlotFits').innerHTML = LINEUP_SLOTS.map(slot => {
+          const value = Math.round(player.slotRatings?.[slot] ?? base);
+          const penalty = Math.max(0, base - value);
+          return `<div class="${penalty ? '' : 'natural'}"><b>${slot}</b><strong>${value}</strong><small>${penalty ? `−${penalty}` : 'Natural'}</small></div>`;
+        }).join('');
+        const market = Math.max(1, Math.round((player.rating - 60) / 8));
+        const current = this.highestBid || player.starting_price || 1;
+        const value = current <= market ? 'bargain' : current <= market + 2 ? 'fair value' : 'premium price';
+        document.getElementById('lotOpenPrice').textContent = `Market value ~$${market} · ${value} at $${current}`;
+        this.renderFitCue(player);
+        this.renderActionBar();
+      }
+
+      renderFitCue(player) {
+        const el = document.getElementById('fitPreview');
+        const team = this.viewerTeam();
+        const set = (cls, icon, text, sub) => {
+          el.className = `fit-cue ${cls}`;
+          el.innerHTML = `<span class="fit-icon" aria-hidden="true">${icon}</span><span>${esc(text)}<small>${esc(sub)}</small></span>`;
+        };
+        if (!team || !player) { set('neutral', 'i', 'Watching this auction', 'Roster fit appears for your team.'); return; }
+        const same = this.mode === 'same';
+        const owner = same ? `${team.name}'s` : 'your';
+        const Owner = same ? `${team.name}'s` : 'Your';
+        const base = Math.round(player.rating || 0);
+        const rating = slot => Math.round(player.slotRatings?.[slot] ?? base);
+        if (team.drafted.length >= this.rosterSize) { set('neutral', '✓', `${Owner} roster is full`, 'You are out of this auction.'); return; }
+        const open = LINEUP_SLOTS.filter(slot => !team.lineup[slot]);
+        if (open.length) {
+          const best = bestSlotFor(player, open);
+          const penalty = Math.max(0, base - rating(best));
+          if (!penalty) set('good', '+', `Fills ${owner} open ${best} slot`, `Natural fit · ${rating(best)} at ${best}`);
+          else set('warn', '−', `−${penalty} rating at ${best}`, `Best fit among ${owner} open slots: ${open.join(', ')}`);
+          return;
+        }
+        const upgrade = LINEUP_SLOTS
+          .map(slot => ({ slot, occupant: team.lineup[slot], gain: rating(slot) - Math.round(team.lineup[slot].slotRatings?.[slot] ?? team.lineup[slot].rating ?? 0) }))
+          .sort((a, b) => b.gain - a.gain)[0];
+        if (upgrade.gain > 0) set('good', '↑', `+${upgrade.gain} over ${upgrade.occupant.name} at ${upgrade.slot}`, 'Upgrades a starter; the starter can move to the bench.');
+        else set('neutral', 'BN', `Bench depth for ${owner} roster`, `Starters set · bench ${(team.bench || []).length}/${this.getBenchLimit(team)}`);
+      }
+
+      renderRoomHeader() {
+        const screen = document.querySelector('.screen.active')?.id;
+        const header = document.getElementById('roomHeader');
+        const inGame = ['draftScreen', 'lineupReviewScreen', 'endScreen'].includes(screen);
+        header.hidden = !inGame;
+        if (!inGame) return;
+        document.getElementById('hdrRoomCode').textContent = this.mode === 'same' ? 'Same device' : `Room ${this.roomCode || '—'}`;
+        document.getElementById('openTeamsBtn').hidden = screen !== 'draftScreen';
+        const progress = document.getElementById('hdrProgress');
+        const turn = document.getElementById('hdrTurn');
+        const total = this.players.length * this.rosterSize;
+        const done = (this.auctionHistory || []).length;
+        let text = '';
+        let mine = false;
+        if (screen === 'draftScreen') {
+          progress.innerHTML = `Pick <b>${Math.min(done + 1, total)}</b>/${total}`;
+          const placer = this.pendingPlacementTeam();
+          if (placer) {
+            mine = this.canViewerPlace();
+            text = this.isViewer(placer) ? 'Your pick: choose a position' : `${placer.name} is choosing a position`;
+          } else if (this.currentPlayer) {
+            mine = this.isViewerTurn();
+            text = this.isViewer(this.currentPlayer) ? 'Your turn' : `${this.currentPlayer.name}'s turn`;
+          }
+        } else if (screen === 'lineupReviewScreen') {
+          const locked = this.lockedTeamIds().length;
+          progress.innerHTML = `Locked <b>${locked}</b>/${this.players.length}`;
+          const editor = this.players.find(team => team.id === this.currentLineupEditor);
+          mine = this.mode === 'same' || this.isViewer(editor);
+          text = editor ? (this.isViewer(editor) ? 'Your turn: set and lock your lineup' : `${editor.name} is setting their lineup`) : 'Final lineups';
+        } else {
+          progress.innerHTML = `<b>${done}</b> picks`;
+          text = 'Series final';
+        }
+        turn.classList.toggle('is-you', mine);
+        if (turn.textContent !== text) turn.textContent = text;
+      }
+
+      renderActionBar() {
+        const screen = document.querySelector('.screen.active')?.id;
+        let phase = null;
+        if (screen === 'lobbyScreen' && this.room) phase = 'lobby';
+        else if (screen === 'endScreen') phase = 'end';
+        else if (screen === 'lineupReviewScreen') phase = 'review';
+        else if (screen === 'draftScreen' && this.currentAuctionPlayer) phase = this.pendingPlacement ? 'place' : this.isViewerTurn() ? 'bid' : 'wait';
+        const panes = { bid: 'barBid', wait: 'barWait', place: 'barPlace', review: 'barReview', lobby: 'barLobby', end: 'barEnd' };
+        Object.entries(panes).forEach(([key, id]) => { document.getElementById(id).hidden = key !== phase; });
+        const bar = document.getElementById('actionBar');
+        bar.hidden = !phase;
+        document.body.classList.toggle('has-bar', !!phase);
+        if (phase === 'bid') this.renderBidBar();
+        if (phase === 'wait') this.renderWaitBar();
+        if (phase === 'place') this.renderPlaceBar();
+        document.documentElement.style.setProperty('--bar-h', `${phase ? bar.offsetHeight : 0}px`);
+      }
+
+      renderBidBar() {
+        const team = this.currentPlayer;
+        const context = `${this.currentAuctionPlayer?.id}:${team.id}:${this.highestBid}`;
+        if (context !== this._bidContext) {
+          this._bidContext = context;
+          this.showBidError('');
+          document.getElementById('bidAmount').value = '';
+        }
+        const cap = this.maxBid(team);
+        const next = this.highestBid + 1;
+        const reserve = this.reserveNeeded(team);
+        const input = document.getElementById('bidAmount');
+        input.min = next;
+        input.max = Math.max(next, cap);
+        const value = Number(input.value);
+        if (cap >= next && (input.value === '' || !Number.isInteger(value) || value < next || value > cap)) input.value = String(next);
+        const who = this.mode === 'same' ? `${esc(team.name)} · ` : '';
+        document.getElementById('bidMeta').innerHTML = `${who}Budget <b>$${team.budget}</b> · Max bid <b>$${cap}</b>`;
+        document.getElementById('bidReserveNote').textContent = cap < next
+          ? `No legal raise: the next bid is $${next} and your max is $${cap}. Fold to pass.`
+          : reserve > 0 && cap < team.budget
+            ? `$${reserve} is held for ${reserve} open roster spot${reserve === 1 ? '' : 's'}, so your max is $${cap}.`
+            : '';
+        this.updateBidButton();
+      }
+
+      updateBidButton() {
+        const team = this.currentPlayer;
+        const input = document.getElementById('bidAmount');
+        const bidBtn = document.getElementById('bidBtn');
+        const myTurn = this.isViewerTurn();
+        const cap = team ? this.maxBid(team) : 0;
+        const next = this.highestBid + 1;
+        const canRaise = myTurn && team.budget > 0 && cap >= next;
+        const value = Number(input.value);
+        const hasValue = input.value !== '' && Number.isFinite(value);
+        bidBtn.disabled = !canRaise;
+        bidBtn.textContent = !canRaise ? 'No legal raise' : hasValue ? `Bid $${value}` : 'Bid';
+        input.disabled = !canRaise;
+        document.getElementById('bidDownBtn').disabled = !canRaise || !(value > next);
+        document.getElementById('bidUpBtn').disabled = !canRaise || !(value < cap);
+        const maxBtn = document.getElementById('bidMaxBtn');
+        maxBtn.disabled = !canRaise || value === cap;
+        maxBtn.textContent = `Use max $${cap}`;
+        document.getElementById('foldBtn').disabled = !myTurn;
+      }
+
+      stepBid(delta) {
+        if (!this.isViewerTurn()) return;
+        const input = document.getElementById('bidAmount');
+        const next = this.highestBid + 1;
+        const cap = this.maxBid(this.currentPlayer);
+        const value = Number(input.value) || next;
+        input.value = String(Math.min(cap, Math.max(next, value + delta)));
+        this.showBidError('');
+        this.updateBidButton();
+      }
+
+      renderWaitBar() {
+        const current = this.currentPlayer;
+        const me = this.viewerTeam();
+        document.getElementById('barWaitTitle').textContent = current ? `Waiting on ${current.name} to bid or fold` : 'Waiting…';
+        let status = '';
+        if (me) {
+          if (this.highestBidder?.id === me.id) status = `You lead at $${this.highestBid} · `;
+          else if (me.drafted.length >= this.rosterSize) status = 'Your roster is full · ';
+          else if (!this.activeAuctionPlayers.includes(me.id)) status = 'You are out of this auction · ';
+          document.getElementById('barWaitMeta').innerHTML = `${esc(status)}Budget <b>$${me.budget}</b> · Max bid <b>$${this.maxBid(me)}</b>`;
+        } else {
+          document.getElementById('barWaitMeta').textContent = '';
+        }
+      }
+
+      renderPlaceBar() {
+        const team = this.pendingPlacementTeam();
+        const player = this.pendingPlacementPlayer();
+        const price = this.pendingPlacement?.player?.price || player?.price || this.highestBid;
+        const mine = this.canViewerPlace();
+        const who = this.isViewer(team) ? 'You' : team?.name || '—';
+        document.getElementById('barPlaceTitle').textContent = `${who} won ${player?.name || 'a player'}${price ? ` for $${price}` : ''}`;
+        document.getElementById('barPlaceMeta').textContent = mine ? 'Choose a starting slot or the bench.' : `${team?.name || 'The winner'} is choosing a position.`;
+        document.getElementById('choosePositionBtn').hidden = !mine;
+      }
+
+      openPendingPlacement(trigger) {
+        const team = this.pendingPlacementTeam();
+        const player = this.pendingPlacementPlayer();
+        if (team && player && this.canViewerPlace()) this.openPlacementModal(team, player, trigger);
+      }
+
+      bindDraftRoomControls() {
+        document.querySelectorAll('dialog').forEach(dialog => {
+          dialog.addEventListener('close', () => {
+            if (dialog.id === 'placementOverlay') this.lineupReviewPendingPlayer = null;
+            Sheets.restoreFocus(dialog);
+          });
+          // Clicking the dimmed backdrop closes drawers and info sheets.
+          dialog.addEventListener('click', event => {
+            if (event.target === dialog && dialog.id !== 'passOverlay') dialog.close();
+          });
+        });
+        document.getElementById('passOverlay').addEventListener('cancel', event => event.preventDefault());
+        document.querySelectorAll('[data-close-sheet]').forEach(button => button.addEventListener('click', () => button.closest('dialog')?.close()));
+        document.getElementById('openHistoryBtn').addEventListener('click', event => Sheets.open('historySheet', event.currentTarget));
+        document.getElementById('openTeamsBtn').addEventListener('click', event => Sheets.open('teamsSheet', event.currentTarget));
+        document.getElementById('openDetailsBtn').addEventListener('click', event => Sheets.open('detailsSheet', event.currentTarget));
+        document.getElementById('choosePositionBtn').addEventListener('click', event => this.openPendingPlacement(event.currentTarget));
+        document.getElementById('bidDownBtn').addEventListener('click', () => this.stepBid(-1));
+        document.getElementById('bidUpBtn').addEventListener('click', () => this.stepBid(1));
+        document.getElementById('bidAmount').addEventListener('input', () => { this.showBidError(''); this.updateBidButton(); });
+        const bar = document.getElementById('actionBar');
+        const syncBarHeight = () => document.documentElement.style.setProperty('--bar-h', `${bar.hidden ? 0 : bar.offsetHeight}px`);
+        if (typeof ResizeObserver === 'function') new ResizeObserver(syncBarHeight).observe(bar);
+        window.addEventListener('resize', syncBarHeight);
       }
 
       renderDraftLog() {
         const target = document.getElementById('draftLog');
         if (!target) return;
-        const entries = (this.auctionHistory || []).slice(-4).reverse();
+        const entries = (this.auctionHistory || []).map((entry, index) => ({ ...entry, pick: index + 1 })).reverse();
         target.innerHTML = entries.length
           ? entries.map(entry => {
               const winner = this.players.find(team => team.id === entry.winnerId);
-              return `<div class="draft-log-row"><span>${entry.player.name} → ${winner?.name || '—'}</span><strong>$${entry.price}</strong></div>`;
+              const to = this.isViewer(winner) ? 'You' : winner?.name || '—';
+              return `<li class="history-row"><span class="pick-no">#${entry.pick}</span><span style="min-width:0;"><strong title="${esc(entry.player.name)}">${esc(entry.player.name)}</strong><span>${esc(entry.player.position || '—')} · to ${esc(to)}</span></span><span class="price">$${entry.price}</span></li>`;
             }).join('')
-          : 'No players won yet.';
+          : '<li class="empty-note">No players won yet. Wins appear here with the price paid.</li>';
+        document.getElementById('historyCount').textContent = entries.length ? ` ${entries.length}` : '';
       }
 
       renderSidebar(highlightSlot = null) {
-        const wrap = document.getElementById('sidebarRosters');
-        wrap.innerHTML = this.players.map((team, idx) => {
-          const chem = this.calculateChemistry(team.drafted);
-          const summary = this.computeTeamSummary(team);
-          // This is a roster OVR, not a win prediction: it uses only real 2K
-          // ratings after any position penalty. Chemistry and matchup strength
-          // remain simulation inputs and must not inflate the displayed OVR.
-          const starters = Object.values(team.lineup).filter(Boolean);
-          const bench = team.bench || [];
-          const starterOvr = starters.length
-            ? starters.reduce((sum, player) => sum + (player.slotRatings?.[player.slot] ?? player.rating ?? 0), 0) / starters.length
-            : 0;
-          const benchOvr = bench.length
-            ? bench.reduce((sum, player) => sum + (player.rating ?? 0), 0) / bench.length
-            : 0;
-          const liveOvr = starters.length
-            ? Math.round(this.gameMode === 'fullRoster10' && bench.length ? starterOvr * 0.8 + benchOvr * 0.2 : starterOvr)
-            : '—';
-          const chemColor = chem >= 70 ? 'var(--accent-green)' : chem >= 50 ? 'var(--accent-amber)' : 'var(--accent-pink)';
-          const slotRows = ['PG', 'SG', 'SF', 'PF', 'C'].map(pos => {
-            const filled = team.lineup[pos];
-            const isJustUpdated = highlightSlot === pos && filled;
-            const slotOvr = filled ? (filled.slotRatings?.[pos] ?? filled.rating ?? '—') : '—';
-            return `<div class="slot-row ${isJustUpdated ? 'just-updated' : ''}"><span class="slot-tag">${pos}</span><strong class="slot-ovr ${filled ? '' : 'empty'}">${slotOvr}</strong><span class="slot-player ${filled ? '' : 'empty'}">${filled ? filled.name : '—'}</span></div>`;
-          }).join('');
-          return `<div class="roster-card ${this.currentPlayer && this.currentPlayer.id === team.id ? 'active' : ''}">
-            <div class="roster-card-head"><div class="team-badge">${idx + 1}</div><div class="roster-card-name">${team.name}</div><div class="roster-card-ovr"><strong>${liveOvr}</strong><span>LIVE OVR</span></div></div>
-            <div class="roster-card-meta">${team.drafted.length}/${this.rosterSize} • $${team.budget}</div>
-            <div>${slotRows}</div>
-            <div class="muted" style="margin-top: 8px; font-size: 0.8em;">Bench: ${team.bench.length}</div>
-            <div class="chem-bar-bg"><div class="chem-bar-fill" style="width:${chem}%; background:${chemColor};"></div></div>
-          </div>`;
-        }).join('');
+        const cards = this.players.map((team, index) => this.renderTeamCard(team, index)).join('');
+        document.getElementById('teamRail').innerHTML = cards;
+        document.getElementById('teamsDrawerList').innerHTML = cards;
+        const me = this.viewerTeam();
+        const title = document.getElementById('myLineupTitle');
+        title.textContent = me && this.mode === 'same' ? `${me.name}'s lineup` : 'My Lineup';
+        title.title = me?.name || '';
+        document.getElementById('myLineupMeta').innerHTML = me ? `<b>$${me.budget}</b> · ${me.drafted.length}/${this.rosterSize}` : '';
+        document.getElementById('myLineup').innerHTML = me ? this.renderLineupBoard(me, { highlightSlot }) : '';
+        document.getElementById('myBench').innerHTML = me ? this.renderBench(me) : '<p class="empty-note">You are watching this draft.</p>';
+      }
+
+      teamStatusChips(team) {
+        const chips = [];
+        const placer = this.pendingPlacementTeam();
+        if (placer?.id === team.id) chips.push(['chip-turn', 'Choosing position']);
+        else if (!placer && this.currentPlayer?.id === team.id && this.currentAuctionPlayer) chips.push(['chip-turn', this.mode === 'same' || this.isViewer(team) ? 'Your turn' : 'Their turn']);
+        if (!placer && this.highestBidder?.id === team.id && this.highestBid > 0) chips.push(['chip-lead', `Leading bid $${this.highestBid}`]);
+        else if (!placer && this.isOutbid(team)) chips.push(['chip-outbid', 'Outbid']);
+        if (team.drafted.length >= this.rosterSize) chips.push(['chip-muted', 'Roster full']);
+        else if (!placer && this.currentAuctionPlayer && !this.activeAuctionPlayers.includes(team.id)) chips.push(['chip-muted', team.budget < 1 ? 'Out of money' : 'Folded']);
+        return chips;
+      }
+
+      renderTeamCard(team, index) {
+        ensureTeamShape(team);
+        const chips = this.teamStatusChips(team);
+        const classes = [
+          chips.some(chip => chip[0] === 'chip-turn') ? 'is-turn' : '',
+          chips.some(chip => chip[0] === 'chip-lead') ? 'is-leading' : '',
+          chips.some(chip => /Folded|full|Out of/.test(chip[1])) ? 'is-out' : ''
+        ].join(' ');
+        const won = team.drafted.length;
+        const markers = Array.from({ length: this.rosterSize }, (_, i) => `<span class="tc-marker ${i < won ? 'filled' : ''}"></span>`).join('');
+        return `<li class="team-card ${classes}"><div class="tc-head"><span class="tc-badge">${index + 1}</span><span class="tc-name" title="${esc(team.name)}">${esc(team.name)}</span>${this.isViewer(team) ? '<span class="tc-you">You</span>' : ''}</div><div class="tc-money"><span class="tc-budget">$${team.budget}<small>left</small></span><span class="tc-meta">${won}/${this.rosterSize} · OVR <b>${this.teamLiveOvr(team)}</b></span></div><div class="tc-status">${chips.map(chip => `<span class="status-chip ${chip[0]}">${esc(chip[1])}</span>`).join('')}</div><div class="tc-markers" style="--markers:${this.rosterSize}" role="img" aria-label="${won} of ${this.rosterSize} players won">${markers}</div></li>`;
       }
 
       showDraftMessage(message) {
@@ -2924,7 +3371,7 @@ npm<!DOCTYPE html>
         }
         const activeIds = this.activeAuctionPlayers.slice();
         if (!activeIds.length) {
-          this.overlay.classList.remove('active');
+          Sheets.close('passOverlay');
           return;
         }
         const currentIndex = activeIds.indexOf(this.currentPlayer?.id);
@@ -2932,11 +3379,11 @@ npm<!DOCTYPE html>
         const nextId = activeIds[nextIndex] || activeIds[0];
         const nextPlayer = this.players.find(player => player.id === nextId) || this.players[0];
         document.getElementById('passMessage').textContent = `Pass the device to ${nextPlayer.name}`;
-        this.overlay.classList.add('active');
+        Sheets.open('passOverlay');
       }
 
       readyForNextTurn() {
-        this.overlay.classList.remove('active');
+        Sheets.close('passOverlay');
         if (this.pendingOverlayAction) {
           const action = this.pendingOverlayAction;
           this.pendingOverlayAction = null;
@@ -3196,10 +3643,15 @@ npm<!DOCTYPE html>
           node.classList.toggle('active', node.dataset.phase === active);
           node.classList.toggle('done', index < phases.indexOf(active));
         });
+        document.body.classList.toggle('in-game', ['draftScreen', 'lineupReviewScreen', 'endScreen'].includes(screenId));
+        if (screenId !== 'draftScreen') ['historySheet', 'teamsSheet', 'detailsSheet'].forEach(id => Sheets.close(id));
+        if (screenId === 'setupScreen' || screenId === 'lobbyScreen') Sheets.close('placementOverlay');
+        this.renderRoomHeader();
+        this.renderActionBar();
       }
 
       renderEndScreenHero(winnerTeam, winnerIsA, result) {
-        document.getElementById('hbHeadline').innerHTML = `<span class="hb-winner-num">${winnerTeam.name}</span> WINS THE SERIES`;
+        document.getElementById('hbHeadline').innerHTML = `<span class="hb-winner-num">${esc(winnerTeam.name)}</span> WINS THE SERIES`;
         document.getElementById('hbDivider').style.background = winnerIsA ? 'var(--accent)' : '#6fa8dc';
         document.getElementById('hbMatchup').innerHTML = [
           this.renderTeamSummary(result.teamA, result.summaryA, 'PLAYER 1', winnerIsA ? 'hb-series-winner-a' : ''),
@@ -3210,7 +3662,7 @@ npm<!DOCTYPE html>
 
       renderTeamSummary(team, summary, label, outcomeClass = '') {
         const stats = this.computeTeamStarterStatAverages(team);
-        return `<article class="hb-team-summary ${outcomeClass}"><div class="hb-team-label"><span>${label}</span><span>${team.name}</span></div><div class="hb-team-name">${team.name}</div><div class="hb-effective"><strong>${Math.round(summary.avg_rating)}</strong><span>Effective OVR</span></div><div class="hb-team-metrics"><div><strong>${stats.ppg}</strong><span>PPG</span></div><div><strong>${stats.rpg}</strong><span>RPG</span></div><div><strong>${stats.apg}</strong><span>APG</span></div></div><div class="hb-team-foot">Spent $${this.totalSpent(team)} · Penalty ${this.computeTeamPenalty(team)}</div></article>`;
+        return `<article class="hb-team-summary ${outcomeClass}"><div class="hb-team-label"><span>${label}</span></div><div class="hb-team-name">${esc(team.name)}</div><div class="hb-effective"><strong>${Math.round(summary.avg_rating)}</strong><span>Effective OVR</span></div><div class="hb-team-metrics"><div><strong>${stats.ppg}</strong><span>PPG</span></div><div><strong>${stats.rpg}</strong><span>RPG</span></div><div><strong>${stats.apg}</strong><span>APG</span></div></div><div class="hb-team-foot">Spent $${this.totalSpent(team)} · Penalty ${this.computeTeamPenalty(team)}</div></article>`;
       }
 
       renderSeriesTable(result, teamA, teamB) {
@@ -3231,18 +3683,9 @@ npm<!DOCTYPE html>
         }).join('');
       }
 
-      renderFinalLineups(teamA, teamB) {
-        const renderTeam = (team, label) => `<article class="hb-lineup-card"><div class="hb-lineup-head">${label} · ${team.name}</div>${LINEUP_SLOTS.map(slot => {
-          const player = team.lineup[slot];
-          if (!player) return `<div class="hb-lineup-row"><span class="hb-slot">${slot}</span><span class="hb-avatar">—</span><span class="hb-player-copy"><strong>Open slot</strong><span>Unavailable</span></span><strong class="hb-slot-rating">—</strong></div>`;
-          const rating = player.slotRatings?.[slot] ?? player.rating;
-          const penalty = player.slotPenalties?.[slot] ?? Math.max(0, (player.rating || 0) - rating);
-          const avatar = player.headshotUrl
-            ? `<img src="${player.headshotUrl}" alt="" onerror="this.parentElement.textContent='${playerInitials(player.name)}'">`
-            : playerInitials(player.name);
-          return `<div class="hb-lineup-row"><span class="hb-slot">${slot}</span><span class="hb-avatar">${avatar}</span><span class="hb-player-copy"><strong>${player.name}</strong><span class="${penalty ? 'hb-fit-warn' : 'hb-fit-good'}">${player.team} · ${player.position} · ${penalty ? `-${penalty} penalty` : 'Natural fit'}</span></span><strong class="hb-slot-rating">${rating}</strong></div>`;
-        }).join('')}</article>`;
-        document.getElementById('hbFinalLineups').innerHTML = renderTeam(teamA, 'PLAYER 1') + renderTeam(teamB, 'PLAYER 2');
+      renderFinalLineups(teamA, teamB, winnerTeam = null) {
+        const teams = teamA === teamB ? [teamA] : [teamA, teamB];
+        document.getElementById('hbFinalLineups').innerHTML = teams.map(team => `<article class="panel-card ${team === winnerTeam ? 'winner' : ''}"><div class="panel-head"><h2 title="${esc(team.name)}">${esc(team.name)}</h2><span class="panel-meta">${team === winnerTeam ? '<span class="status-chip chip-lead">Series winner</span> ' : ''}OVR <b>${this.teamLiveOvr(team)}</b></span></div><ol class="lineup-board">${this.renderLineupBoard(team)}</ol>${this.renderBench(team)}</article>`).join('');
       }
 
       renderAuctionRecap(teamA, teamB) {
@@ -3277,7 +3720,8 @@ npm<!DOCTYPE html>
         this.renderEndScreenHero(winnerTeam, winnerIsA, result);
         this.renderSeriesTable(result, teamA, teamB);
         this.renderStatComparison(teamA, teamB);
-        this.renderFinalLineups(teamA, teamB);
+        this.renderFinalLineups(teamA, teamB, winnerTeam);
+        document.getElementById('barEndTitle').textContent = `${winnerTeam.name} wins the series ${Math.max(result.winsA, result.winsB)}–${Math.min(result.winsA, result.winsB)}`;
         this.renderAuctionRecap(teamA, teamB);
         const otherTeams = ranked.slice(2);
         document.getElementById('hbOtherTeams').innerHTML = otherTeams.length
