@@ -1,4 +1,4 @@
-npm<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -652,6 +652,89 @@ npm<!DOCTYPE html>
       .hb-player-copy strong { font-size: .75rem; }
       .hb-player-copy span { font-size: .61rem; }
     }
+
+    /* --- Bid dock: the decision surface for one auction --- */
+    #bidDock { display:grid; grid-template-columns:minmax(0,1fr) minmax(260px,.9fr); grid-template-areas:'callout callout' 'summary controls'; gap:14px 22px; align-items:start; padding:18px 22px; }
+    #bidDock .turn-callout { grid-area:callout; }
+    #bidDock .bid-summary { grid-area:summary; display:grid; gap:8px; min-width:0; }
+    #bidDock .bid-controls { grid-area:controls; display:grid; grid-template-columns:minmax(0,1fr); gap:9px; }
+    /* Older rules placed these in a two-column grid; inside the dock they stack. */
+    #bidDock .bid-controls > *, #bidDock .bid-summary > * { grid-column:auto; grid-row:auto; }
+    #bidDock .bid-top { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+    #bidDock .bid-meta { font-family:var(--mono); color:var(--ink); font-size:.78rem; }
+    .dock-player { display:none; font-weight:800; font-size:.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .dock-player span { color:var(--muted); font-weight:600; }
+    .reserve-note { color:var(--muted); font-size:.74rem; line-height:1.35; }
+    .reserve-note:empty { display:none; }
+    .fit-cues { list-style:none; margin:0; padding:0; display:grid; gap:4px; }
+    .fit-cues li { font-size:.78rem; line-height:1.35; padding-left:14px; position:relative; color:var(--ink); }
+    .fit-cues li::before { content:''; position:absolute; left:0; top:.45em; width:7px; height:7px; border-radius:50%; background:var(--muted); }
+    .fit-cues li.good::before { background:var(--success); }
+    .fit-cues li.warn::before { background:var(--warning); }
+    .bid-entry { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:stretch; }
+    .bid-entry .bid-shortcuts { margin:0; }
+    #bidDock .action-buttons { display:grid; grid-template-columns:1.3fr 1fr; gap:9px; }
+    #bidDock .btn-action { min-height:46px; }
+    #bidDock .btn-action:disabled { opacity:.42; cursor:not-allowed; }
+    .bid-error:empty { display:none; }
+    .turn-callout { padding:10px 12px; border-radius:3px; border:1px solid var(--line); background:var(--surface-2); color:var(--muted); font-size:.84rem; font-weight:700; line-height:1.35; }
+    .turn-callout.you { border-color:var(--accent); background:rgba(255,104,74,.14); color:var(--ink); }
+    .turn-callout.lead { border-color:var(--success); background:rgba(63,207,142,.10); color:var(--ink); }
+    .turn-callout.alert { border-color:var(--warning); background:rgba(244,182,78,.10); color:var(--ink); }
+    .presence-bar { display:flex; flex-wrap:wrap; gap:6px; }
+    .presence-bar[hidden] { display:none; }
+    .presence-pill { padding:6px 9px; border:1px solid var(--warning); background:rgba(244,182,78,.10); color:var(--ink); font-size:.74rem; font-weight:600; border-radius:3px; }
+    .presence-pill.away { border-color:#8a93a3; background:rgba(138,147,163,.12); }
+    .conn-banner { position:fixed; top:0; left:0; right:0; z-index:60; padding:10px 16px; background:#4a3412; color:#ffe3ad; font-size:.82rem; font-weight:700; text-align:center; border-bottom:1px solid var(--warning); }
+    .conn-banner[hidden] { display:none; }
+    .toast-stack { position:fixed; top:14px; right:14px; z-index:70; display:grid; gap:8px; width:min(360px, calc(100vw - 28px)); pointer-events:none; }
+    .toast { padding:11px 13px; border-radius:3px; border:1px solid var(--line); border-left:4px solid var(--muted); background:#1a2332; color:var(--ink); font-size:.82rem; line-height:1.35; box-shadow:0 10px 30px rgba(0,0,0,.35); animation:toast-in .18s ease-out; }
+    .toast.good { border-left-color:var(--success); } .toast.bad { border-left-color:#ff6b6b; } .toast.warn { border-left-color:var(--warning); } .toast.you { border-left-color:var(--accent); }
+    @keyframes toast-in { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+    .rejoin-panel { margin-top:12px; padding:12px; border:1px solid var(--accent); background:rgba(255,104,74,.08); border-radius:3px; display:grid; gap:8px; font-size:.85rem; }
+    .rejoin-panel[hidden] { display:none; }
+    .rejoin-panel .row { margin:0; }
+
+    /* --- Results: model breakdown --- */
+    .why-lead { font-size:.95rem; line-height:1.5; margin:0 0 14px; }
+    .why-lead strong { color:var(--ink); }
+    .why-note { color:var(--muted); font-size:.74rem; line-height:1.45; margin-top:12px; }
+    .why-table { display:grid; border:1px solid var(--line); border-radius:3px; overflow:hidden; }
+    .why-row { display:grid; grid-template-columns:minmax(0,1.5fr) 64px 64px minmax(110px,1.2fr); gap:10px; align-items:center; padding:9px 14px; border-top:1px solid var(--line-soft); font-size:.8rem; }
+    .why-row:first-child { border-top:0; }
+    .why-row.head { background:#151d29; color:var(--muted); font-size:.66rem; font-weight:800; letter-spacing:.1em; text-transform:uppercase; }
+    .why-row .num { font-family:var(--mono); text-align:right; }
+    .why-row .num.win-a { color:var(--accent); } .why-row .num.win-b { color:#6fa8dc; }
+    .why-label small { display:block; color:var(--muted); font-size:.66rem; margin-top:2px; }
+    .why-edge { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:0; font-family:var(--mono); font-size:.72rem; }
+    .why-edge .side { height:8px; background:#202b3a; position:relative; }
+    .why-edge .side i { position:absolute; top:0; bottom:0; }
+    .why-edge .side.a i { right:0; background:var(--accent); } .why-edge .side.b i { left:0; background:#6fa8dc; }
+    .why-edge-label { grid-column:1 / -1; text-align:center; color:var(--muted); margin-top:3px; }
+
+    @media (max-width: 650px) {
+      /* Pin the dock so player, bid, budget, max bid and Bid/Fold stay on screen. */
+      /* A transform or will-change on the screen would trap the fixed dock. */
+      #draftScreen.active { padding-bottom:var(--dock-h, 300px); transform:none; will-change:auto; }
+      #bidDock { position:fixed; left:0; right:0; bottom:0; z-index:40; grid-template-columns:1fr; grid-template-areas:'callout' 'summary' 'controls'; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); border-radius:0; border-width:1px 0 0; box-shadow:0 -12px 30px rgba(0,0,0,.45); max-height:62vh; overflow-y:auto; }
+      #bidDock .turn-callout { padding:8px 10px; font-size:.8rem; }
+      #draftScreen .current-turn { display:none; }
+      #bidDock .bid-summary { gap:5px; }
+      .dock-player { display:block; }
+      #bidDock .bid-top { margin:0; }
+      #bidDock .bid-display { font-size:1.9rem; }
+      #bidDock .bid-meta { font-size:.76rem; }
+      .reserve-note, .fit-cues li { font-size:.74rem; }
+      .bid-entry { grid-template-columns:minmax(0,1fr) auto; }
+      .bid-entry .bid-amount { min-height:44px; font-size:1rem; }
+      .bid-entry .bid-shortcuts { display:flex; gap:6px; }
+      .bid-entry .bid-shortcut { min-width:44px; min-height:44px; padding:6px; }
+      #bidDock .btn-action { min-height:48px; }
+      .toast-stack { top:auto; bottom:calc(var(--dock-h, 0px) + 10px); right:10px; left:10px; width:auto; }
+      .why-row { grid-template-columns:minmax(0,1fr) 44px 44px; padding:9px 10px; }
+      .why-row .why-edge { grid-column:1 / -1; }
+      .why-row.head .why-edge-h { display:none; }
+    }
   </style>
 </head>
 <body>
@@ -730,6 +813,7 @@ npm<!DOCTYPE html>
                 <button class="btn btn-primary" id="startBtn">Start Draft</button>
                 <button class="btn btn-secondary" id="lobbyBtn">Open Lobby</button>
               </div>
+              <div id="rejoinPanel" class="rejoin-panel" hidden></div>
               <div id="setupError" class="muted" style="margin-top:10px;color:#ff8c8c;display:none;"></div>
               <div id="setupStatus" class="footer"></div>
             </div>
@@ -770,6 +854,7 @@ npm<!DOCTYPE html>
         <div class="draft-layout">
           <div class="sidebar" id="sidebarRosters"></div>
           <div class="draft-main">
+            <div class="presence-bar" data-presence-bar hidden></div>
             <div class="draft-header">
               <div class="draft-title">LIVE AUCTION / ROUND <span id="roundNum">1</span></div>
               <div class="current-turn" id="currentTurnDisplay">Preparing...</div>
@@ -806,22 +891,31 @@ npm<!DOCTYPE html>
                 <div class="muted" style="font-size: 0.8em;">Overall rating scale: 0–100. Higher means stronger overall player value.</div>
               </div>
             </div>
-            <div class="fit-preview" id="fitPreview">Team fit appears when the auction begins.</div>
-            <div class="bid-section">
-              <div class="bid-top">
-                <div class="bid-label">Current bid <span id="bidLeader">• No leader</span></div>
-                <div class="bid-display" id="highestBid">$0</div>
+            <!-- The bid dock: everything needed to decide a bid. On phones it is
+                 pinned to the bottom of the screen so it never scrolls away. -->
+            <div class="bid-section" id="bidDock">
+              <div class="turn-callout" id="turnCallout" role="status" aria-live="polite">Preparing…</div>
+              <div class="bid-summary">
+                <div class="dock-player" id="dockPlayer"></div>
+                <div class="bid-top">
+                  <div class="bid-label">Current bid <span id="bidLeader">• No leader</span></div>
+                  <div class="bid-display" id="highestBid">$0</div>
+                </div>
+                <div class="bid-meta" id="bidMeta">Your budget $20 · Max bid $16</div>
+                <div class="reserve-note" id="reserveNote"></div>
+                <ul class="fit-cues" id="fitCues" aria-label="Roster fit"></ul>
               </div>
-              <div class="bid-meta" id="bidMeta">YOUR BUDGET $20 · MAX LEGAL BID $16</div>
-              <div class="bid-input-row">
-                <input type="number" id="bidAmount" class="input bid-amount" min="1" placeholder="Enter a bid" aria-label="Bid amount" />
+              <div class="bid-controls">
+                <div class="bid-entry">
+                  <input type="number" inputmode="numeric" id="bidAmount" class="input bid-amount" min="1" placeholder="Enter a bid" aria-label="Bid amount" />
+                  <div class="bid-shortcuts" aria-label="Bid shortcuts"><button class="bid-shortcut" type="button" data-bid-shortcut="1">+1</button><button class="bid-shortcut" type="button" data-bid-shortcut="2">+2</button><button class="bid-shortcut" type="button" data-bid-shortcut="max">MAX</button></div>
+                </div>
+                <div class="action-buttons">
+                  <button class="btn-action btn-bid" id="bidBtn">Raise Bid</button>
+                  <button class="btn-action btn-fold" id="foldBtn">Fold</button>
+                </div>
+                <div class="bid-error" id="bidError" role="alert" aria-live="polite"></div>
               </div>
-              <div class="bid-shortcuts" aria-label="Bid shortcuts"><button class="bid-shortcut" type="button" data-bid-shortcut="1">+1</button><button class="bid-shortcut" type="button" data-bid-shortcut="2">+2</button><button class="bid-shortcut" type="button" data-bid-shortcut="max">MAX</button></div>
-              <div class="action-buttons">
-                <button class="btn-action btn-bid" id="bidBtn">Raise Bid</button>
-                <button class="btn-action btn-fold" id="foldBtn">Fold</button>
-              </div>
-              <div class="bid-error" id="bidError" role="alert" aria-live="polite"></div>
             </div>
             <aside class="draft-log" aria-live="polite"><div class="draft-log-title">Recent wins</div><div id="draftLog">No players won yet.</div></aside>
           </div>
@@ -831,6 +925,7 @@ npm<!DOCTYPE html>
       <div id="lineupReviewScreen" class="screen">
         <div class="title">FINAL LINEUPS</div>
         <div class="subtitle" id="lineupReviewTitle">Set the starting five that will be used in the series simulation.</div>
+        <div class="presence-bar" data-presence-bar hidden style="margin-top:12px;"></div>
         <div class="panel" style="margin-top:16px;">
           <div class="section-label">Final lineup review</div>
           <div class="helper-text">Move players manually, reset the board, or use Best Lineup to maximize legal slot-adjusted ratings.</div>
@@ -865,6 +960,7 @@ npm<!DOCTYPE html>
           <div class="hb-header"><div class="hb-logo">HIGHEST BID</div><div class="hb-gameid" id="hbGameId">Game #—</div></div>
           <section class="hb-hero"><div class="hb-headline" id="hbHeadline">— WINS THE SERIES</div><div class="hb-divider" id="hbDivider"></div></section>
           <section class="hb-matchup" id="hbMatchup"></section>
+          <section class="hb-section" id="hbWhySection"><div class="hb-section-title">Why the model leaned this way</div><div id="hbWhy"></div></section>
           <section class="hb-section"><div class="hb-section-title">Series simulation</div><div class="hb-table-wrap"><table class="hb-table"><thead><tr><th>Game</th><th id="hbColA">Player 1</th><th id="hbColB">Player 2</th><th>Winner</th></tr></thead><tbody id="hbTableBody"></tbody></table></div></section>
           <section class="hb-section"><div class="hb-section-title">Stat comparison</div><div id="hbStatComparison" class="hb-comparison"></div></section>
           <section class="hb-section"><div class="hb-section-title">Final lineups</div><div id="hbFinalLineups" class="hb-lineups"></div></section>
@@ -877,6 +973,9 @@ npm<!DOCTYPE html>
       </div>
     </div>
   </main>
+
+  <div id="connBanner" class="conn-banner" role="status" aria-live="assertive" hidden></div>
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <div id="passOverlay" class="overlay">
     <div class="overlay-content">
@@ -907,6 +1006,32 @@ npm<!DOCTYPE html>
     // state is moved to the server, so keep those two capabilities separate.
     const ONLINE_LOBBY_ENABLED = true;
     const ONLINE_DRAFT_ENABLED = true;
+
+    // Seat credentials for online rooms. sessionStorage survives a refresh of
+    // this tab and keeps two test tabs in one browser as separate seats.
+    // localStorage only powers the explicit "Rejoin" button after the tab was
+    // closed; it never auto-claims a seat.
+    const SEAT_KEY = 'highest-bid-seat';
+    const seatStore = {
+      read(storage) {
+        try {
+          const value = JSON.parse(storage.getItem(SEAT_KEY) || 'null');
+          return value && value.code && value.seatId && value.token ? value : null;
+        } catch { return null; }
+      },
+      write(seat) {
+        [sessionStorage, localStorage].forEach(storage => {
+          try { storage.setItem(SEAT_KEY, JSON.stringify(seat)); } catch {}
+        });
+      },
+      clear() {
+        [sessionStorage, localStorage].forEach(storage => {
+          try { storage.removeItem(SEAT_KEY); } catch {}
+        });
+      }
+    };
+    const newCommandId = () => (window.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+    const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
     function normalizeHeader(header) {
       return (header || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
@@ -1715,6 +1840,25 @@ npm<!DOCTYPE html>
         this.auctionHistory = [];
         this.recentPoolHistory = [];
         this.poolHistoryLimit = 3;
+        // Online seat state. seat = { code, seatId, token, name }.
+        this.seat = null;
+        this.seatBound = false;
+        this.connection = 'idle';
+        this.pendingCommand = null;
+        this.presence = new Map();
+        this.lastEventId = null;
+        this.lastOnlineState = null;
+        this.auctionId = null;
+        this.presenceTicker = null;
+      }
+
+      get seatId() { return this.seat?.seatId || null; }
+
+      // The team whose budget, cap and fit the bid dock describes: your own
+      // seat online, or whoever holds the device in Same Computer mode.
+      viewerTeam() {
+        if (this.mode === 'same') return this.currentPlayer;
+        return this.players.find(team => team.id === this.seatId) || null;
       }
 
       rememberPool(pool) {
@@ -1785,9 +1929,239 @@ npm<!DOCTYPE html>
           document.querySelector('[data-mode="join"]').classList.add('active');
           document.getElementById('roomCodeInput').value = requestedRoom.toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 6);
         }
+        document.getElementById('bidAmount').addEventListener('input', () => this.updateBidButtonLabel());
+        window.addEventListener('resize', () => this.syncDockHeight());
+        // A refreshed tab still holds its seat credential: reclaim it.
+        const activeSeat = ONLINE_LOBBY_ENABLED ? seatStore.read(sessionStorage) : null;
+        if (activeSeat && (!requestedRoom || requestedRoom.toUpperCase() === activeSeat.code)) {
+          this.seat = activeSeat;
+          this.mode = 'online';
+          this.roomCode = activeSeat.code;
+          this.setConnection('reconnecting');
+        } else {
+          this.renderRejoinPanel(requestedRoom);
+        }
         this.updateFlowControls();
         if (ONLINE_LOBBY_ENABLED) this.connectSocket();
         await this.ensurePlayersLoaded();
+        // Draft state may have arrived before the catalog (used for headshots).
+        if (this.lastOnlineState) this.applyOnlineDraftState(this.lastOnlineState);
+      }
+
+      renderRejoinPanel(requestedRoom) {
+        const panel = document.getElementById('rejoinPanel');
+        const saved = ONLINE_LOBBY_ENABLED ? seatStore.read(localStorage) : null;
+        if (!saved || (requestedRoom && requestedRoom.toUpperCase() !== saved.code)) {
+          panel.hidden = true;
+          return;
+        }
+        panel.innerHTML = `<div>You were in room <strong>${escapeHtml(saved.code)}</strong> as <strong>${escapeHtml(saved.name || 'a player')}</strong>.</div><div class="row"><button class="btn btn-primary" id="rejoinBtn">Rejoin as ${escapeHtml(saved.name || 'me')}</button><button class="btn btn-secondary" id="forgetSeatBtn">Not me</button></div>`;
+        panel.hidden = false;
+        document.getElementById('rejoinBtn').addEventListener('click', () => {
+          this.seat = saved;
+          seatStore.write(saved);
+          this.mode = 'online';
+          this.roomCode = saved.code;
+          panel.hidden = true;
+          this.setConnection('reconnecting');
+          this.connectSocket();
+          if (this.socket?.connected) this.resumeSeat();
+        });
+        document.getElementById('forgetSeatBtn').addEventListener('click', () => {
+          seatStore.clear();
+          panel.hidden = true;
+        });
+      }
+
+      rememberSeat(code, credentials, name) {
+        this.seat = { code, seatId: credentials.seatId, token: credentials.token, name };
+        this.seatBound = true;
+        seatStore.write(this.seat);
+        try { history.replaceState(null, '', `${location.pathname}?room=${code}`); } catch {}
+      }
+
+      forgetSeat() {
+        this.seat = null;
+        this.seatBound = false;
+        this.pendingCommand = null;
+        this.lastEventId = null;
+        this.lastOnlineState = null;
+        seatStore.clear();
+        try { history.replaceState(null, '', location.pathname); } catch {}
+      }
+
+      setConnection(status) {
+        this.connection = status;
+        const banner = document.getElementById('connBanner');
+        if (status === 'reconnecting' && this.seat) {
+          banner.textContent = `Connection lost. Reconnecting to room ${this.seat.code}… Your seat is held for ${Math.round((this.room?.graceMs || 30000) / 1000)}s.`;
+          banner.hidden = false;
+        } else {
+          banner.hidden = true;
+        }
+        if (document.getElementById('draftScreen').classList.contains('active') && this.currentPlayer) this.updateDraftUI();
+      }
+
+      resumeSeat() {
+        const seat = this.seat;
+        if (!seat || !this.socket) return;
+        this.socket.emit('room:resume', { code: seat.code, seatId: seat.seatId, token: seat.token }, response => {
+          if (this.seat !== seat) return;
+          if (!response?.ok) {
+            this.forgetSeat();
+            this.setConnection('connected');
+            this.room = null;
+            this.showSetup();
+            this.showError(`${response?.error || 'Could not rejoin that room.'} Start or join a new room.`);
+            return;
+          }
+          this.seatBound = true;
+          this.setConnection('connected');
+          if (this.mode === 'same') this.mode = 'online';
+          const room = response.room;
+          this.room = room;
+          this.roomCode = room.code;
+          this.maxPlayers = room.maxPlayers;
+          this.gameMode = room.gameMode;
+          this.rosterSize = this.gameMode === 'fullRoster10' ? 10 : 5;
+          this.updatePresence(room.players);
+          if (response.state) {
+            this.lastEventId = null;
+            this.applyOnlineDraftState(response.state);
+          } else if (room.started && room.hostId === this.seatId) {
+            void this.initializeRoomDraft(room);
+          } else {
+            this.renderLobby(room);
+            this.showScreen('lobbyScreen');
+            if (room.started) document.getElementById('lobbyStartHint').textContent = 'Host is building the shared player pool…';
+          }
+          this.flushPendingCommand();
+        });
+      }
+
+      // Send a seat command with a stable id. If the connection drops before
+      // the server answers, the same id is re-sent after the seat is resumed,
+      // and the server replays its first answer instead of applying it twice.
+      sendCommand(event, payload, onResult) {
+        if (this.pendingCommand) {
+          this.toast('Still sending your last move…', 'warn');
+          return false;
+        }
+        this.pendingCommand = { event, payload: { ...payload, code: this.roomCode, cmdId: newCommandId() }, onResult, attempts: 0 };
+        this.refreshPendingUi();
+        this.flushPendingCommand();
+        return true;
+      }
+
+      flushPendingCommand() {
+        const command = this.pendingCommand;
+        if (!command || !this.socket?.connected || !this.seatBound) return;
+        command.attempts += 1;
+        const attempt = command.attempts;
+        this.socket.timeout(5000).emit(command.event, command.payload, (error, response) => {
+          if (this.pendingCommand !== command) return;
+          if (error) {
+            // No acknowledgement. Retry the same command id while connected;
+            // after a reconnect, resumeSeat() flushes it instead.
+            if (attempt !== command.attempts) return;
+            if (command.attempts >= 4) {
+              this.pendingCommand = null;
+              this.refreshPendingUi();
+              command.onResult?.({ ok: false, error: 'The server did not answer. Check your connection and try again.' });
+            } else if (this.socket?.connected && this.seatBound) {
+              this.flushPendingCommand();
+            }
+            return;
+          }
+          if (response?.code === 'NO_SEAT') { this.seatBound = false; return; }
+          this.pendingCommand = null;
+          this.refreshPendingUi();
+          command.onResult?.(response || { ok: false, error: 'No response from server.' });
+        });
+      }
+
+      refreshPendingUi() {
+        if (document.getElementById('draftScreen').classList.contains('active') && this.currentPlayer) this.updateDraftUI();
+      }
+
+      updatePresence(players = []) {
+        const now = Date.now();
+        this.presence = new Map(players.map(player => [player.id, {
+          ...player,
+          deadline: !player.connected && player.graceRemainingMs ? now + player.graceRemainingMs : null
+        }]));
+        this.renderPresence();
+      }
+
+      presenceNote(seatId) {
+        const info = this.presence.get(seatId);
+        if (!info || info.connected) return '';
+        if (info.away) return 'away · server acts for them';
+        const seconds = info.deadline ? Math.max(0, Math.ceil((info.deadline - Date.now()) / 1000)) : 0;
+        return `reconnecting · ${seconds}s`;
+      }
+
+      renderPresence() {
+        const offline = this.mode === 'same' ? [] : [...this.presence.values()].filter(info => !info.connected && info.id !== this.seatId);
+        const html = offline.map(info => {
+          const text = info.away
+            ? `${escapeHtml(info.name)} is away. On their turn the server folds, auto-places, or locks their best lineup.`
+            : `${escapeHtml(info.name)} is reconnecting… ${Math.max(0, Math.ceil(((info.deadline || Date.now()) - Date.now()) / 1000))}s before the server takes over their turns.`;
+          return `<span class="presence-pill ${info.away ? 'away' : ''}">${text}</span>`;
+        }).join('');
+        document.querySelectorAll('[data-presence-bar]').forEach(bar => {
+          bar.innerHTML = html;
+          bar.hidden = !html;
+        });
+        const counting = offline.some(info => !info.away);
+        if (counting && !this.presenceTicker) {
+          this.presenceTicker = setInterval(() => {
+            this.renderPresence();
+            if (document.getElementById('draftScreen').classList.contains('active') && this.currentPlayer) this.renderTurnCallout();
+          }, 1000);
+        } else if (!counting && this.presenceTicker) {
+          clearInterval(this.presenceTicker);
+          this.presenceTicker = null;
+        }
+      }
+
+      toast(message, tone = 'info', duration = 4200) {
+        const stack = document.getElementById('toastStack');
+        const node = document.createElement('div');
+        node.className = `toast ${tone}`;
+        node.textContent = message;
+        stack.appendChild(node);
+        while (stack.children.length > 3) stack.firstElementChild.remove();
+        setTimeout(() => node.remove(), duration);
+      }
+
+      showDraftEvents(events = []) {
+        const latest = events.length ? events[events.length - 1].id : 0;
+        if (this.lastEventId == null) {
+          // First state after load or resume: no backlog of toasts.
+          this.lastEventId = latest;
+          return;
+        }
+        const fresh = events.filter(event => event.id > this.lastEventId);
+        this.lastEventId = Math.max(this.lastEventId, latest);
+        fresh.slice(-3).forEach(event => {
+          const mine = event.seatId === this.seatId;
+          // Your own bids, folds and placements are confirmed by the command ack.
+          if (mine && ['bid', 'fold', 'placed', 'locked', 'presence'].includes(event.type)) return;
+          if (event.type === 'sold') {
+            this.toast(mine ? `${event.text} Choose where he plays.` : event.text, mine ? 'you' : 'good');
+          } else if (['auto', 'away', 'presence'].includes(event.type)) {
+            this.toast(event.text, 'warn');
+          } else if (event.type !== 'bid') {
+            this.toast(event.text, 'info');
+          }
+        });
+      }
+
+      syncDockHeight() {
+        const dock = document.getElementById('bidDock');
+        const visible = document.getElementById('draftScreen').classList.contains('active') && window.matchMedia('(max-width: 650px)').matches;
+        document.documentElement.style.setProperty('--dock-h', visible ? `${Math.ceil(dock.getBoundingClientRect().height) + 12}px` : '0px');
       }
 
       generateRoomCode() {
@@ -1807,12 +2181,36 @@ npm<!DOCTYPE html>
         }
         const endpoint = window.HIGHEST_BID_SOCKET_ENDPOINT || undefined;
         this.socket = window.io(endpoint);
+        this.socket.on('connect', () => {
+          if (this.seat) this.resumeSeat();
+          else this.setConnection('connected');
+        });
+        this.socket.on('disconnect', () => {
+          this.seatBound = false;
+          if (this.seat) this.setConnection('reconnecting');
+        });
+        this.socket.on('seat:replaced', () => {
+          // Another tab or device resumed this seat. Leave the credential in
+          // localStorage so this tab can take it back with Rejoin.
+          this.seat = null;
+          this.seatBound = false;
+          try { sessionStorage.removeItem(SEAT_KEY); } catch {}
+          this.setConnection('connected');
+          this.room = null;
+          this.showSetup();
+          this.renderRejoinPanel(null);
+          this.showError('This seat was opened in another tab or device, so this tab stepped aside.');
+        });
         this.socket.on('room:update', room => {
+          if (!this.seat) return;
           this.room = room;
           this.maxPlayers = room.maxPlayers;
           this.gameMode = room.gameMode;
-          this.renderNameFields();
-          this.renderLobby(room);
+          this.updatePresence(room.players);
+          if (document.getElementById('lobbyScreen').classList.contains('active')) {
+            this.renderNameFields();
+            this.renderLobby(room);
+          }
         });
         this.socket.on('room:started', room => {
           this.room = room;
@@ -1836,7 +2234,7 @@ npm<!DOCTYPE html>
         // Keep the exact same canonical player builder and balanced pool used
         // in Same Computer mode. The server records this one pool and becomes
         // authoritative for every auction action after initialization.
-        if (room.hostId === this.socket?.id) {
+        if (room.hostId === this.seatId) {
           const pool = this.buildBalancedPool(this.getPoolSize());
           if (pool.length !== this.getPoolSize()) {
             this.showError('Player pool is empty. Check current_nba_players.csv.');
@@ -1853,6 +2251,13 @@ npm<!DOCTYPE html>
 
       applyOnlineDraftState(state) {
         if (!state || this.mode === 'same') return;
+        // Ignore an out-of-order older snapshot.
+        if (this.lastOnlineState && state !== this.lastOnlineState && (state.version ?? 0) < (this.lastOnlineState.version ?? 0)) return;
+        this.lastOnlineState = state;
+        if (state.gameMode) this.gameMode = state.gameMode;
+        this.auctionId = state.auctionId ?? null;
+        if (state.presence) this.updatePresence(state.presence);
+        this.showDraftEvents(state.events || []);
         // The server deliberately owns the draft objects. Keep only visual
         // asset data from the locally loaded catalog so ESPN images appear on
         // every device without allowing the browser to affect game state.
@@ -1883,27 +2288,44 @@ npm<!DOCTYPE html>
         this.currentLineupEditor = state.lineupReviewTeamId || null;
         const placement = state.lastPlacement;
         const placementKey = placement ? `${placement.playerId}:${placement.slot}:${placement.action}:${state.round}` : '';
-        if (placement && placementKey !== this._lastOnlinePlacementKey) {
+        const placementChanged = placementKey !== this._lastOnlinePlacementKey;
+        if (placement && placementChanged) {
           const team = this.players.find(item => item.id === placement.teamId);
           const player = team?.drafted.find(item => item.id === placement.playerId);
           if (player) this.showDraftMessage(this.formatPlacementMessage(player, placement.slot, placement.action));
           this._lastOnlinePlacementKey = placementKey;
         }
         if (state.phase === 'complete') {
-          void this.endGame(state.simulationSeed);
+          if (this._renderedSeed !== state.simulationSeed || !document.getElementById('endScreen').classList.contains('active') || this._renderedWithHeadshots !== this.playerPoolLoaded) {
+            this._renderedSeed = state.simulationSeed;
+            this._renderedWithHeadshots = this.playerPoolLoaded;
+            void this.endGame(state.simulationSeed);
+          }
+          document.getElementById('placementOverlay').classList.remove('active');
           return;
         }
         if (state.phase === 'lineup-review') {
           const team = this.players.find(item => item.id === state.lineupReviewTeamId);
-          if (team) this.renderLineupReview(team, team.id === this.socket?.id);
+          const mine = team?.id === this.seatId;
+          if (team) this.renderLineupReview(team, mine);
           this.showScreen('lineupReviewScreen');
-          document.getElementById('placementOverlay').classList.remove('active');
-          this.lineupReviewPendingPlayer = null;
+          // Keep an open move sheet across presence-only updates.
+          if (!mine || placementChanged || !this.lineupReviewPendingPlayer) {
+            document.getElementById('placementOverlay').classList.remove('active');
+            this.lineupReviewPendingPlayer = null;
+          }
+          if (mine && !this.pendingCommand) {
+            document.getElementById('lineupReviewHint').textContent = 'Your turn: set your lineup and lock it. Click a player to move them, or use Best Lineup.';
+          } else if (team && !mine) {
+            const note = this.presenceNote(team.id);
+            document.getElementById('lineupReviewHint').textContent = `Waiting for ${team.name} to lock their lineup${note ? ` (${note})` : ''}.`;
+          }
           return;
         }
+        this.lineupReviewPendingPlayer = null;
         this.showScreen('draftScreen');
         this.updateDraftUI();
-        if (state.phase === 'placement' && state.pendingPlacement?.teamId === this.socket?.id) {
+        if (state.phase === 'placement' && state.pendingPlacement?.teamId === this.seatId) {
           const team = this.players.find(item => item.id === state.pendingPlacement.teamId);
           const player = team?.drafted.find(item => item.id === state.pendingPlacement.playerId);
           if (team && player && !document.getElementById('placementOverlay').classList.contains('active')) this.openPlacementModal(team, player);
@@ -2050,6 +2472,9 @@ npm<!DOCTYPE html>
             return;
           }
           this.room = response.room;
+          this.roomCode = response.room.code;
+          this.rememberSeat(response.room.code, response.seat, name);
+          this.updatePresence(response.room.players);
           this.renderLobby(this.room);
           this.showScreen('lobbyScreen');
         });
@@ -2070,17 +2495,20 @@ npm<!DOCTYPE html>
             return;
           }
           this.room = response.room;
+          this.roomCode = response.room.code;
+          this.rememberSeat(response.room.code, response.seat, name);
+          this.updatePresence(response.room.players);
           this.renderLobby(this.room);
           this.showScreen('lobbyScreen');
         });
       }
 
       leaveRoom() {
-        if (this.socket) {
-          this.socket.disconnect();
-          this.socket = null;
-        }
+        // Leaving is explicit: release a lobby seat now (no grace period).
+        if (this.socket?.connected && this.seatBound) this.socket.emit('room:leave', { code: this.roomCode });
+        this.forgetSeat();
         this.room = null;
+        this.setConnection('connected');
         this.showSetup();
       }
 
@@ -2091,7 +2519,7 @@ npm<!DOCTYPE html>
         document.getElementById('lobbyJoined').textContent = `${room.players.length} / ${room.maxPlayers}`;
         document.getElementById('lobbyPlayers').innerHTML = room.players.map(player => `<div class="player-pill"><span>${player.name}</span><span class="status">${player.isHost ? 'host' : player.ready ? 'ready' : 'waiting'}</span></div>`).join('');
         const startButton = document.getElementById('startFromLobbyBtn');
-        const isHost = room.hostId === (this.socket?.id || '');
+        const isHost = room.hostId === (this.seatId || '');
         const roomFull = room.players.length === room.maxPlayers;
         const startBlocked = !isHost || !roomFull;
         startButton.disabled = startBlocked;
@@ -2111,7 +2539,7 @@ npm<!DOCTYPE html>
         if (!this.room) {
           return this.startDraft();
         }
-        if (this.room.hostId !== (this.socket?.id || '')) {
+        if (this.room.hostId !== (this.seatId || '')) {
           this.showError('Only the host can start the draft');
           return;
         }
@@ -2145,7 +2573,7 @@ npm<!DOCTYPE html>
 
       toggleReady() {
         if (!this.room || !this.socket) return;
-        const player = this.room.players.find(p => p.id === this.socket.id);
+        const player = this.room.players.find(p => p.id === this.seatId);
         if (!player) return;
         this.socket.emit('room:set_ready', { code: this.room.code, ready: !player.ready }, response => {
           if (!response?.ok) {
@@ -2374,8 +2802,10 @@ npm<!DOCTYPE html>
         const subtitle = document.getElementById('placementSubtitle');
         const options = document.getElementById('placementOptions');
         const benchBtn = document.getElementById('placementBenchBtn');
-        title.textContent = `Place ${player.name}`;
-        subtitle.textContent = 'Choose any starter slot or bench this player.';
+        title.textContent = this.lineupReviewPendingPlayer ? `Move ${player.name}` : `Placement required: ${player.name}`;
+        subtitle.textContent = this.lineupReviewPendingPlayer
+          ? 'Choose any starter slot or bench this player.'
+          : `${team.name} won him for $${player.price ?? this.highestBid}. Pick a starter slot or the bench; the draft continues once he is placed.`;
         const baseOvr = player.rating ?? player.base_ovr ?? 0;
         options.innerHTML = LINEUP_SLOTS.map(slot => {
           const slotOvr = player.slotRatings?.[slot] ?? baseOvr;
@@ -2396,7 +2826,7 @@ npm<!DOCTYPE html>
           btn.addEventListener('click', () => this.finalizePlacement(team.id, player, btn.dataset.slot));
         });
         benchBtn.onclick = () => this.finalizePlacement(team.id, player, 'BN');
-        document.getElementById('placementCancelBtn').style.display = 'inline-flex';
+        document.getElementById('placementCancelBtn').style.display = this.lineupReviewPendingPlayer ? 'inline-flex' : 'none';
         document.getElementById('placementOverlay').classList.add('active');
       }
 
@@ -2509,7 +2939,10 @@ npm<!DOCTYPE html>
         const team = this.players.find(item => item.id === this.currentLineupEditor);
         if (!team) return;
         if (this.mode !== 'same') {
-          this.socket?.emit('lineup:best', { code: this.roomCode }, response => { if (!response?.ok) this.showLineupReviewError(response?.error); });
+          this.sendCommand('lineup:best', {}, response => {
+            if (response?.ok) this.toast(`Best legal lineup set: ${Math.round(response.score)} total slot OVR.`, 'good');
+            else this.showLineupReviewError(response?.error);
+          });
           return;
         }
         const result = this.optimizeBestLineup(team);
@@ -2521,7 +2954,7 @@ npm<!DOCTYPE html>
         const team = this.players.find(item => item.id === this.currentLineupEditor);
         if (!team) return;
         if (this.mode !== 'same') {
-          this.socket?.emit('lineup:reset', { code: this.roomCode }, response => { if (!response?.ok) this.showLineupReviewError(response?.error); });
+          this.sendCommand('lineup:reset', {}, response => { if (!response?.ok) this.showLineupReviewError(response?.error); });
           return;
         }
         this.resetLineup(team);
@@ -2535,7 +2968,10 @@ npm<!DOCTYPE html>
         const team = this.players.find(item => item.id === this.currentLineupEditor);
         if (!team) return;
         if (this.mode !== 'same') {
-          this.socket?.emit('lineup:lock', { code: this.roomCode }, response => { if (!response?.ok) this.showLineupReviewError(response?.error); });
+          this.sendCommand('lineup:lock', {}, response => {
+            if (response?.ok) this.toast('Lineup locked.', 'good');
+            else this.showLineupReviewError(response?.error);
+          });
           return;
         }
         if (['PG', 'SG', 'SF', 'PF', 'C'].some(slot => !team.lineup[slot])) {
@@ -2554,7 +2990,7 @@ npm<!DOCTYPE html>
         if (this.lineupReviewPendingPlayer) {
           const reviewPlayer = this.lineupReviewPendingPlayer;
           if (this.mode !== 'same') {
-            this.socket?.emit('lineup:move', { code: this.roomCode, playerId: reviewPlayer.playerId, slot }, response => {
+            this.sendCommand('lineup:move', { playerId: reviewPlayer.playerId, slot }, response => {
               if (!response?.ok) document.getElementById('placementSubtitle').textContent = response?.error || 'Move could not be saved.';
             });
             return;
@@ -2568,8 +3004,10 @@ npm<!DOCTYPE html>
           return;
         }
         if (this.mode !== 'same') {
-          this.socket?.emit('draft:place', { code: this.roomCode, slot }, response => {
-            if (!response?.ok) {
+          this.sendCommand('draft:place', { slot, playerId: player.id }, response => {
+            if (response?.ok) {
+              this.toast(`${player.name} placed at ${slot === 'BN' ? 'the bench' : slot}.`, 'good');
+            } else {
               const subtitle = document.getElementById('placementSubtitle');
               subtitle.textContent = response?.error || 'Placement could not be saved.';
             }
@@ -2632,14 +3070,32 @@ npm<!DOCTYPE html>
 
       submitBid() {
         const bidInput = document.getElementById('bidAmount');
-        const bid = Number(bidInput.value);
-        if (!bid || bid <= 0) { this.showBidError('Enter a valid bid amount.'); return; }
-        const cap = this.maxBid(this.currentPlayer);
-        if (bid > cap) { this.showBidError(`Your maximum legal bid is $${cap}; the rest is reserved for open slots.`); return; }
-        if (bid <= this.highestBid) { this.showBidError(`Bid at least $${this.highestBid + 1}.`); return; }
+        const team = this.viewerTeam();
+        if (!team) return;
+        // An empty box bids the minimum raise, so one tap on Bid is enough.
+        const bid = bidInput.value === '' ? this.highestBid + 1 : Number(bidInput.value);
+        const reject = message => { this.showBidError(message); if (this.mode !== 'same') this.toast(`Bid not sent: ${message}`, 'bad'); };
+        if (!Number.isInteger(bid) || bid <= 0) { reject('Enter a whole-dollar bid.'); return; }
+        const cap = this.maxBid(team);
+        const reserve = this.reserveNeeded(team);
+        if (bid > cap) {
+          reject(reserve > 0
+            ? `Max bid is $${cap}: $${reserve} of your $${team.budget} is reserved for ${reserve} open roster spot${reserve === 1 ? '' : 's'}.`
+            : `Max bid is $${cap}.`);
+          return;
+        }
+        if (bid <= this.highestBid) { reject(`Bid at least $${this.highestBid + 1}.`); return; }
         if (this.mode !== 'same') {
-          this.socket?.emit('draft:bid', { code: this.roomCode, bid }, response => {
-            if (!response?.ok) this.showBidError(response?.error || 'Bid was not accepted.');
+          const playerName = this.currentAuctionPlayer?.name || 'this player';
+          this.showBidError('');
+          this.sendCommand('draft:bid', { bid, auctionId: this.auctionId }, response => {
+            if (response?.ok) {
+              bidInput.value = '';
+              this.toast(`Bid accepted: you lead ${playerName} at $${bid}.`, 'good');
+            } else {
+              this.showBidError(response?.error || 'Bid was not accepted.');
+              this.toast(`Bid rejected: ${response?.error || 'not accepted'}`, 'bad');
+            }
           });
           return;
         }
@@ -2658,19 +3114,31 @@ npm<!DOCTYPE html>
       }
 
       applyBidShortcut(shortcut) {
-        if (!this.currentPlayer) return;
+        const team = this.viewerTeam();
+        if (!team) return;
         const nextBid = this.highestBid + 1;
-        const cap = this.maxBid(this.currentPlayer);
+        const cap = this.maxBid(team);
         const amount = shortcut === 'max' ? cap : nextBid + Number(shortcut) - 1;
-        document.getElementById('bidAmount').value = Math.min(cap, amount);
-        this.showBidError(cap < nextBid ? 'No legal raise remains with your required reserve.' : '');
+        document.getElementById('bidAmount').value = Math.max(nextBid, Math.min(cap, amount));
+        this.showBidError(cap < nextBid ? `No legal raise: your max bid is $${cap} after reserving money for open roster spots.` : '');
+        this.updateBidButtonLabel();
+      }
+
+      updateBidButtonLabel() {
+        const button = document.getElementById('bidBtn');
+        if (this.pendingCommand?.event === 'draft:bid') { button.textContent = 'Sending…'; return; }
+        const typed = Number(document.getElementById('bidAmount').value);
+        const amount = Number.isInteger(typed) && typed > this.highestBid ? typed : this.highestBid + 1;
+        button.textContent = `Bid $${amount}`;
       }
 
       fold() {
         if (!this.currentPlayer) return;
         if (this.mode !== 'same') {
-          this.socket?.emit('draft:fold', { code: this.roomCode }, response => {
-            if (!response?.ok) this.showBidError(response?.error || 'Fold was not accepted.');
+          const playerName = this.currentAuctionPlayer?.name || 'this player';
+          this.sendCommand('draft:fold', { auctionId: this.auctionId }, response => {
+            if (response?.ok) this.toast(`You folded on ${playerName}.`, 'info');
+            else this.showBidError(response?.error || 'Fold was not accepted.');
           });
           return;
         }
@@ -2771,7 +3239,6 @@ npm<!DOCTYPE html>
         this.renderDraftLog();
         if (!this.currentPlayer) return;
         document.getElementById('roundNum').textContent = this.round;
-        document.getElementById('currentTurnDisplay').textContent = `${this.currentPlayer.name}'s turn`;
         
         const bidDisplayEl = document.getElementById('highestBid');
         const currentBidStr = this.highestBid > 0 ? `$${this.highestBid}` : '$0';
@@ -2784,14 +3251,30 @@ npm<!DOCTYPE html>
           }
         }
         
-        const cap = this.maxBid(this.currentPlayer);
+        const viewer = this.viewerTeam();
+        const cap = viewer ? this.maxBid(viewer) : 0;
+        const reserve = viewer ? this.reserveNeeded(viewer) : 0;
         const nextLegalBid = this.highestBid + 1;
         const bidInput = document.getElementById('bidAmount');
         bidInput.min = nextLegalBid;
-        bidInput.placeholder = `Bid $${nextLegalBid}+`;
-        document.getElementById('bidMeta').textContent = `BUDGET $${this.currentPlayer.budget} · MAX LEGAL BID $${cap}`;
+        bidInput.max = cap;
+        bidInput.placeholder = `$${nextLegalBid}`;
+        const owner = this.mode === 'same' ? `${viewer?.name || 'Bidder'}:` : 'You:';
+        const rosterFull = viewer && viewer.drafted.length >= this.rosterSize;
+        document.getElementById('bidMeta').textContent = viewer
+          ? `${owner} $${viewer.budget} left · Max bid $${cap} · ${viewer.drafted.length}/${this.rosterSize} drafted`
+          : '';
+        document.getElementById('reserveNote').textContent = !viewer || rosterFull
+          ? (rosterFull ? 'Your roster is full.' : '')
+          : reserve > 0
+            ? `Max bid is $${reserve} below your cash: $1 is held back for each of your ${reserve} other open roster spot${reserve === 1 ? '' : 's'}.`
+            : 'Last open roster spot: you can spend all of it.';
         const leader = document.getElementById('bidLeader');
-        if (leader) leader.textContent = this.highestBidder ? `• LEADING: ${this.highestBidder.name.toUpperCase()}` : '• OPENING BID';
+        if (leader) {
+          const leaderName = this.highestBidder && this.mode !== 'same' && this.highestBidder.id === this.seatId ? 'YOU' : this.highestBidder?.name.toUpperCase();
+          const sold = this.mode !== 'same' && this.pendingPlacement;
+          leader.textContent = this.highestBidder ? `• ${sold ? 'SOLD TO' : 'LEADING:'} ${leaderName}` : '• NO BIDS YET';
+        }
         const nominator = this.players[this.nominationIndex];
         document.getElementById('auctionStatus').textContent = this.currentAuctionPlayer ? `Auctioning ${this.currentAuctionPlayer.name} · ${this.currentAuctionPlayer.team} · ${this.activeAuctionPlayers.length} bidders active` : 'No players left';
         
@@ -2834,19 +3317,89 @@ npm<!DOCTYPE html>
           document.getElementById('playerBLK').textContent = formatSeasonStat(player.blk);
           document.getElementById('playerFGP').textContent = Number.isFinite(player.fgPct) ? `${(player.fgPct * 100).toFixed(1)}%` : '—';
           document.getElementById('playerStart').textContent = `$${player.starting_price || 1}`;
-          const openSlots = LINEUP_SLOTS.filter(slot => !this.currentPlayer.lineup[slot]);
-          const slotsToCompare = openSlots.length ? openSlots : LINEUP_SLOTS;
-          const bestSlot = slotsToCompare.sort((a, b) => (player.slotRatings?.[b] || 0) - (player.slotRatings?.[a] || 0))[0];
-          const bestRating = player.slotRatings?.[bestSlot] ?? player.rating;
-          const penalty = Math.max(0, (player.rating || 0) - bestRating);
-          const market = Math.max(1, Math.round((player.rating - 60) / 8));
-          const current = this.highestBid || player.starting_price || 1;
-          const value = current <= market ? 'bargain' : current <= market + 2 ? 'fair value' : 'premium price';
-          document.getElementById('fitPreview').innerHTML = `<strong>Best fit:</strong> <b>${bestSlot}</b> at ${bestRating}${penalty ? ` (−${penalty})` : ''} · Market ${market} · <b>${value}</b> for ${this.currentPlayer.name}.`;
+          document.getElementById('dockPlayer').innerHTML = `${escapeHtml(player.name)} <span>· ${escapeHtml(player.position || '—')} · ${player.rating ?? '—'} OVR</span>`;
+          const cues = rosterFull || (this.mode !== 'same' && this.pendingPlacement) ? [] : this.fitCues(viewer, player);
+          document.getElementById('fitCues').innerHTML = cues.map(cue => `<li class="${cue.tone}">${escapeHtml(cue.text)}</li>`).join('');
         }
-        const isMyOnlineTurn = this.mode === 'same' || this.currentPlayer?.id === this.socket?.id;
-        document.getElementById('bidBtn').disabled = !isMyOnlineTurn || this.currentPlayer.budget <= 0 || cap < nextLegalBid;
-        document.getElementById('foldBtn').disabled = !isMyOnlineTurn;
+        const online = this.mode !== 'same';
+        const placementPending = online && !!this.pendingPlacement;
+        const isMyTurn = !placementPending && (!online || this.currentPlayer?.id === this.seatId);
+        const canAct = isMyTurn && (!online || (this.seatBound && this.connection !== 'reconnecting' && !this.pendingCommand));
+        document.getElementById('bidBtn').disabled = !canAct || !viewer || cap < nextLegalBid;
+        document.getElementById('foldBtn').disabled = !canAct;
+        document.querySelectorAll('[data-bid-shortcut]').forEach(button => { button.disabled = !canAct || cap < nextLegalBid; });
+        bidInput.disabled = !canAct || cap < nextLegalBid;
+        this.updateBidButtonLabel();
+        this.renderTurnCallout();
+        requestAnimationFrame(() => this.syncDockHeight());
+      }
+
+      // One or two plain-language cues about how this player fits the
+      // viewer's roster, from the same slot ratings the lineup uses.
+      fitCues(team, player) {
+        if (!team || !player) return [];
+        const base = Math.round(player.rating ?? 0);
+        const at = slot => Math.round(player.slotRatings?.[slot] ?? base);
+        const natural = String(player.position || '').toUpperCase();
+        const bySlot = (a, b) => at(b) - at(a) || (b === natural) - (a === natural);
+        const open = LINEUP_SLOTS.filter(slot => !team.lineup?.[slot]);
+        const cues = [];
+        if (open.length) {
+          const best = [...open].sort(bySlot)[0];
+          const loss = base - at(best);
+          cues.push(loss <= 0
+            ? { tone: 'good', text: `Fills your open ${best} slot at ${at(best)}.` }
+            : { tone: 'warn', text: `Best open slot is ${best}: −${loss} rating there (${at(best)} vs ${base} at ${natural || 'his position'}).` });
+        }
+        const bestOverall = [...LINEUP_SLOTS].sort(bySlot)[0];
+        const occupant = team.lineup?.[bestOverall];
+        if (occupant) {
+          const current = Math.round(occupant.slotRatings?.[bestOverall] ?? occupant.rating ?? 0);
+          const diff = at(bestOverall) - current;
+          if (diff > 0) cues.push({ tone: 'good', text: `+${diff} over your ${bestOverall}, ${occupant.name} (${current}).` });
+          else if (!open.length) {
+            const benchLimit = this.getBenchLimit(team);
+            const benchLeft = benchLimit - (team.bench || []).length;
+            cues.push({ tone: 'warn', text: `Would not start: ${occupant.name} is ${current} at ${bestOverall}.${benchLeft > 0 ? ` Bench depth only (${benchLeft} bench spot${benchLeft === 1 ? '' : 's'} left).` : ''}` });
+          } else cues.push({ tone: 'info', text: `Your ${bestOverall} is already ${occupant.name} (${current}).` });
+        }
+        return cues.slice(0, 2);
+      }
+
+      // Whose action the room is waiting on, in one line.
+      renderTurnCallout() {
+        const el = document.getElementById('turnCallout');
+        const turnDisplay = document.getElementById('currentTurnDisplay');
+        if (!el) return;
+        const set = (text, tone = '') => { el.textContent = text; el.className = `turn-callout ${tone}`; turnDisplay.textContent = text; };
+        const player = this.currentAuctionPlayer;
+        if (this.mode === 'same') {
+          if (!this.currentPlayer) return set('Preparing…');
+          return set(`${this.currentPlayer.name}'s turn: raise or fold on ${player?.name || 'this player'}.`, 'you');
+        }
+        if (this.connection === 'reconnecting' || !this.seatBound) return set('Reconnecting… your seat is held. Moves are paused until you are back.', 'alert');
+        const nameOf = id => this.players.find(team => team.id === id)?.name || 'Another player';
+        const withPresence = id => { const note = this.presenceNote(id); return note ? ` (${note})` : ''; };
+        if (this.pendingPlacement) {
+          const placingId = this.pendingPlacement.teamId;
+          const placing = this.players.find(team => team.id === placingId);
+          const placed = placing?.drafted.find(item => item.id === this.pendingPlacement.playerId);
+          if (placingId === this.seatId) return set(`Your move: place ${placed?.name || 'your new player'} in a lineup slot.`, 'you');
+          return set(`Waiting for ${nameOf(placingId)} to place ${placed?.name || 'their player'}${withPresence(placingId)}.`, this.presenceNote(placingId) ? 'alert' : '');
+        }
+        if (!this.currentPlayer) return set('Preparing…');
+        if (this.pendingCommand) return set('Sending your move…', 'you');
+        const me = this.viewerTeam();
+        const turnId = this.currentPlayer.id;
+        if (turnId === this.seatId) {
+          const cap = me ? this.maxBid(me) : 0;
+          if (cap <= this.highestBid) return set(`Your turn: you can't beat $${this.highestBid} (max bid $${cap}), so fold.`, 'you');
+          return set(`Your turn: bid $${this.highestBid + 1}–$${cap} on ${player?.name || 'this player'}, or fold.`, 'you');
+        }
+        const waiting = `Waiting on ${nameOf(turnId)} to bid or fold${withPresence(turnId)}.`;
+        if (this.highestBidder?.id === this.seatId) return set(`You lead at $${this.highestBid}. ${waiting}`, 'lead');
+        if (!this.activeAuctionPlayers.includes(this.seatId)) return set(`You're out of this auction. ${waiting}`, this.presenceNote(turnId) ? 'alert' : '');
+        return set(waiting, this.presenceNote(turnId) ? 'alert' : '');
       }
 
       renderDraftLog() {
@@ -3110,6 +3663,10 @@ npm<!DOCTYPE html>
           if (clutchA > clutchB) lineA.score += Math.max(1, Math.round(clutchA / 5));
           if (clutchB > clutchA) lineB.score += Math.max(1, Math.round(clutchB / 5));
         }
+        // The clutch bonus can re-tie an overtime game; break it with the same seeded RNG.
+        if (lineA.score === lineB.score) {
+          if (random() >= 0.5) lineA.score += 1; else lineB.score += 1;
+        }
         const winner = lineA.score > lineB.score ? 'A' : 'B';
         const winnerSummary = winner === 'A' ? summaryA : summaryB;
         const loserSummary = winner === 'A' ? summaryB : summaryA;
@@ -3213,12 +3770,97 @@ npm<!DOCTYPE html>
         return `<article class="hb-team-summary ${outcomeClass}"><div class="hb-team-label"><span>${label}</span><span>${team.name}</span></div><div class="hb-team-name">${team.name}</div><div class="hb-effective"><strong>${Math.round(summary.avg_rating)}</strong><span>Effective OVR</span></div><div class="hb-team-metrics"><div><strong>${stats.ppg}</strong><span>PPG</span></div><div><strong>${stats.rpg}</strong><span>RPG</span></div><div><strong>${stats.apg}</strong><span>APG</span></div></div><div class="hb-team-foot">Spent $${this.totalSpent(team)} · Penalty ${this.computeTeamPenalty(team)}</div></article>`;
       }
 
+      // Split the simulator's per-possession efficiency gap (simulateGame's
+      // makeLine) into its own terms. These are the exact deterministic inputs
+      // and weights the simulation uses, before its random per-game swing, so
+      // the explanation never claims more than the model actually computes.
+      modelEdges(summaryA, summaryB, gamesPlayed, chemistry = { a: 50, b: 50 }) {
+        const A = summaryA, B = summaryB;
+        const per100 = value => value * 100;
+        const matchup = 0.0018;
+        const turnoverRate = s => clamp(0.145 - (s.passing - 65) * 0.0010 - (s.fitScore - 65) * 0.00025, 0.095, 0.158);
+        const weakLink = s => Math.max(0, 70 - s.weakLink) * 0.14;
+        const full = this.gameMode === 'fullRoster10';
+        const lateSeries = gamesPlayed.length
+          ? gamesPlayed.reduce((sum, game) => sum + Math.max(0, game - 3), 0) / gamesPlayed.length
+          : 0;
+        const depthA = A.benchDepth ?? A.benchDepthScore ?? 50;
+        const depthB = B.benchDepth ?? B.benchDepthScore ?? 50;
+        const rows = [
+          { label: 'Offense rating', note: 'avg OFF of all rostered players', a: A.avg_off_rating, b: B.avg_off_rating, edge: per100(0.0024 * (A.avg_off_rating - B.avg_off_rating)) },
+          { label: 'Defense rating', note: 'avg DEF of all rostered players', a: A.avg_def_rating, b: B.avg_def_rating, edge: per100(0.0024 * (A.avg_def_rating - B.avg_def_rating)) },
+          { label: 'Shot creation', note: 'top-3 starter offense + assists', a: A.shotCreation, b: B.shotCreation, edge: per100(matchup * 0.11 * (A.shotCreation - B.shotCreation)) },
+          { label: 'Perimeter defense', note: 'guards and wings', a: A.perimeterDefense, b: B.perimeterDefense, edge: per100(matchup * 0.11 * (A.perimeterDefense - B.perimeterDefense)) },
+          { label: 'Spacing', note: 'guard and wing outside scoring', a: A.spacing, b: B.spacing, edge: per100(matchup * 0.05 * (A.spacing - B.spacing)) },
+          { label: 'Rim pressure', note: 'PF/C inside scoring', a: A.rimPressure, b: B.rimPressure, edge: per100(matchup * 0.09 * (A.rimPressure - B.rimPressure)) },
+          { label: 'Rim protection', note: 'PF/C interior defense', a: A.rimProtection, b: B.rimProtection, edge: per100(matchup * 0.14 * (A.rimProtection - B.rimProtection)) },
+          { label: 'Rebounding', note: 'PF/C', a: A.rebounding, b: B.rebounding, edge: per100(matchup * 0.12 * (A.rebounding - B.rebounding)) },
+          { label: 'Position fit & chemistry', note: `fit score, includes chemistry ${chemistry.a} vs ${chemistry.b}`, a: A.fitScore, b: B.fitScore, edge: per100(matchup * 0.08 * (A.fitScore - B.fitScore)) },
+          { label: 'Turnovers', note: 'guard passing and fit → turnover rate', a: A.passing, b: B.passing, edge: per100(-0.10 * (turnoverRate(A) - turnoverRate(B))) },
+          { label: 'Weakest starter', note: 'penalized below 70', a: A.weakLink, b: B.weakLink, edge: per100(-0.0007 * (weakLink(A) - weakLink(B))) },
+          { label: 'Out-of-position penalty', note: 'rating points lost to slot fit (lower is better)', a: A.penalty, b: B.penalty, edge: per100(-0.0007 * 0.10 * (A.penalty - B.penalty)) }
+        ];
+        if (full) {
+          const relief = 2 * (depthA - depthB) * (0.03 + lateSeries * 0.015) * 0.0008;
+          const fatigue = 0.0012 * 0.035 * (Math.max(0, depthA - 65) - Math.max(0, depthB - 65));
+          rows.push({ label: 'Bench depth', note: 'weighted bench rating; grows later in the series', a: depthA, b: depthB, edge: per100(relief + fatigue) });
+        }
+        const total = rows.reduce((sum, row) => sum + row.edge, 0);
+        const clutch = (A.starPowerScore - B.starPowerScore) * 0.03 + (A.passing - B.passing) * 0.01;
+        return { rows, total, clutch };
+      }
+
+      renderModelBreakdown(result, teamA, teamB) {
+        const target = document.getElementById('hbWhy');
+        if (teamA === teamB) { target.innerHTML = ''; return; }
+        const { rows, total, clutch } = this.modelEdges(result.summaryA, result.summaryB, result.games.map(game => game.game), { a: this.calculateChemistry(teamA.drafted), b: this.calculateChemistry(teamB.drafted) });
+        const you = team => this.mode !== 'same' && team.id === this.seatId ? ' (you)' : '';
+        const nameA = `${escapeHtml(teamA.name)}${you(teamA)}`;
+        const nameB = `${escapeHtml(teamB.name)}${you(teamB)}`;
+        const favoredIsA = total >= 0;
+        const favored = favoredIsA ? nameA : nameB;
+        const underdog = favoredIsA ? nameB : nameA;
+        const margin = Math.abs(total);
+        const winnerIsA = result.seriesWinner === 'A';
+        const winner = winnerIsA ? nameA : nameB;
+        const fmt = value => `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(1)}`;
+        const forSide = isA => rows.filter(row => (isA ? row.edge : -row.edge) > 0.05).sort((x, y) => Math.abs(y.edge) - Math.abs(x.edge));
+        const favoredEdges = forSide(favoredIsA).slice(0, 2).map(row => `${row.label.toLowerCase()} (${Math.abs(row.edge).toFixed(1)})`);
+        const underdogEdges = forSide(!favoredIsA).slice(0, 1).map(row => `${row.label.toLowerCase()} (${Math.abs(row.edge).toFixed(1)})`);
+        let lead;
+        if (margin < 1) {
+          lead = `<strong>Near coin flip.</strong> Before random game-to-game swings, the model had these teams within ${margin.toFixed(1)} points per 100 possessions, so the series came down to variance.`;
+        } else if ((total >= 0) === winnerIsA) {
+          lead = `<strong>${winner} was the model favorite and won.</strong> Before random swings, it rated ${favored} <strong>${margin.toFixed(1)} points per 100 possessions</strong> better. Largest modeled edges: ${favoredEdges.join(' and ') || 'spread across many small factors'}.${underdogEdges.length ? ` ${underdog}'s best edge was ${underdogEdges[0]}.` : ''}`;
+        } else {
+          lead = `<strong>Upset: ${winner} won as the model underdog.</strong> The model rated ${favored} ${margin.toFixed(1)} points per 100 possessions better (mostly ${favoredEdges.join(' and ') || 'many small factors'}), but each simulated game adds a random swing of a few points per team, and ${winner} won enough of them.`;
+        }
+        const maxEdge = Math.max(0.5, ...rows.map(row => Math.abs(row.edge)));
+        const sorted = [...rows].sort((x, y) => Math.abs(y.edge) - Math.abs(x.edge));
+        const rowHtml = sorted.map(row => {
+          const lowerIsBetter = row.label === 'Out-of-position penalty';
+          const aBetter = lowerIsBetter ? row.a < row.b : row.a > row.b;
+          const bBetter = lowerIsBetter ? row.b < row.a : row.b > row.a;
+          const width = Math.min(100, Math.abs(row.edge) / maxEdge * 100);
+          const side = Math.abs(row.edge) < 0.05 ? 'even' : row.edge > 0 ? escapeHtml(teamA.name) : escapeHtml(teamB.name);
+          return `<div class="why-row"><div class="why-label">${row.label}<small>${escapeHtml(row.note)}</small></div><div class="num ${aBetter ? 'win-a' : ''}">${Math.round(row.a)}</div><div class="num ${bBetter ? 'win-b' : ''}">${Math.round(row.b)}</div><div class="why-edge"><span class="side a"><i style="width:${row.edge > 0 ? width : 0}%"></i></span><span class="side b"><i style="width:${row.edge < 0 ? width : 0}%"></i></span><span class="why-edge-label">${side === 'even' ? 'even' : `${Math.abs(row.edge).toFixed(1)} → ${side}`}</span></div></div>`;
+        }).join('');
+        const clutchSide = Math.abs(clutch) < 0.01 ? null : clutch > 0 ? nameA : nameB;
+        target.innerHTML = `<p class="why-lead">${lead}</p>
+          <div class="why-table" role="table" aria-label="Model inputs side by side">
+            <div class="why-row head"><div>Model input</div><div class="num">${nameA}</div><div class="num">${nameB}</div><div class="why-edge-h">Edge, pts / 100 poss.</div></div>
+            ${rowHtml}
+            <div class="why-row"><div class="why-label"><strong>Net modeled edge</strong><small>sum of the rows above</small></div><div></div><div></div><div class="why-edge"><span class="why-edge-label"><strong>${fmt(total)} for ${escapeHtml(teamA.name)}</strong></span></div></div>
+          </div>
+          <div class="why-note">Edges are the simulator's own formula terms: each team's points per 100 possessions comes from its offense vs. the opponent's defense plus these matchup inputs. Each game then adds a random swing of up to ±6 per team${this.gameMode === 'fullRoster10' ? '; bench depth matters more in later games' : ''}.${clutchSide ? ` In games decided by 8 or fewer, ${clutchSide} also got the clutch bonus point(s) from star power and passing.` : ''}${this.players.length > 2 ? ' With more than two teams, the two highest composite team scores play the series.' : ''}</div>`;
+      }
+
       renderSeriesTable(result, teamA, teamB) {
         document.getElementById('hbColA').textContent = teamA.name;
         document.getElementById('hbColB').textContent = teamB.name;
         document.getElementById('hbTableBody').innerHTML = result.games.map(game => {
           const isA = game.winner === 'A';
-          return `<tr class="${isA ? 'hb-row-a-win' : 'hb-row-b-win'} ${Math.abs(game.scoreA - game.scoreB) <= 5 ? 'hb-close-game' : ''}"><td class="hb-td-game">Game ${game.game}</td><td class="hb-td-a">${game.scoreA}</td><td class="hb-td-b">${game.scoreB}</td><td class="hb-td-winner"><strong class="${isA ? 'hb-winner-a' : 'hb-winner-b'}">${isA ? teamA.name : teamB.name}</strong><br><span class="hb-team-foot">${game.swingReason || 'overall team edge'}</span></td></tr>`;
+          return `<tr class="${isA ? 'hb-row-a-win' : 'hb-row-b-win'} ${Math.abs(game.scoreA - game.scoreB) <= 5 ? 'hb-close-game' : ''}"><td class="hb-td-game">Game ${game.game}</td><td class="hb-td-a">${game.scoreA}</td><td class="hb-td-b">${game.scoreB}</td><td class="hb-td-winner"><strong class="${isA ? 'hb-winner-a' : 'hb-winner-b'}">${isA ? teamA.name : teamB.name}</strong><br><span class="hb-team-foot">by ${Math.abs(game.scoreA - game.scoreB)}</span></td></tr>`;
         }).join('');
       }
 
@@ -3275,6 +3917,7 @@ npm<!DOCTYPE html>
         result.teamA = teamA;
         result.teamB = teamB;
         this.renderEndScreenHero(winnerTeam, winnerIsA, result);
+        this.renderModelBreakdown(result, teamA, teamB);
         this.renderSeriesTable(result, teamA, teamB);
         this.renderStatComparison(teamA, teamB);
         this.renderFinalLineups(teamA, teamB);
@@ -3354,6 +3997,15 @@ npm<!DOCTYPE html>
         this.lineupReviewPendingPlayer = null;
         this.pendingOverlayAction = null;
         this.auctionHistory = [];
+        if (this.seat) {
+          // The finished room stays readable for others; this browser lets go.
+          if (this.socket?.connected && this.seatBound) this.socket.emit('room:leave', { code: this.roomCode });
+          this.forgetSeat();
+          this.room = null;
+          this.mode = 'same';
+          document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === 'same'));
+          this.updateFlowControls();
+        }
         this.showSetup();
         this.renderNameFields();
       }
