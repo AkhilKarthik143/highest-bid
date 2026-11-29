@@ -201,8 +201,24 @@ app.use(express.static(path.join(__dirname, 'public')));
 // but only these command handlers can change bids, rosters, or the active turn.
 // A free Render instance intentionally keeps this in memory: a service restart
 // clears active rooms instead of silently restoring stale drafts.
-// rooms: { code, hostId, maxPlayers, gameMode, started, players, draft }
+//
+// Seats: every player who creates or joins a room gets a stable, room-scoped
+// seat id (public; used as the team id) and a private resume token (only ever
+// sent to that player). A refresh or dropped connection keeps the seat; the
+// browser presents the token again with `room:resume` to reclaim it.
+//
+// rooms: { code, hostId, maxPlayers, gameMode, started, players: [seat], draft }
+// seat:  { id, name, ready, token, socketId, connected, away, graceEndsAt, commands }
+const crypto = require('crypto');
 const rooms = {};
+
+// How long a disconnected seat is held before the room stops waiting for it.
+const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS) || 30000;
+// Pause before the server acts for an away seat, so the room can see it happen.
+const AUTO_ACTION_DELAY_MS = Number(process.env.AUTO_ACTION_DELAY_MS) || 1500;
+// A started room with nobody connected is deleted after this long.
+const EMPTY_ROOM_TTL_MS = Number(process.env.EMPTY_ROOM_TTL_MS) || 10 * 60 * 1000;
+const COMMAND_MEMORY = 100;
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function generateCode() {
@@ -213,6 +229,29 @@ function generateCode() {
   return code;
 }
 
+function createSeat(name, ready) {
+  return {
+    id: `s_${crypto.randomBytes(6).toString('hex')}`,
+    token: crypto.randomBytes(24).toString('hex'),
+    name, ready, socketId: null, connected: false, away: false,
+    graceEndsAt: null, graceTimer: null, commands: new Map()
+  };
+}
+
+function tokensMatch(expected, provided) {
+  if (typeof provided !== 'string' || provided.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(provided));
+}
+
+function seatPresence(room) {
+  const now = Date.now();
+  return room.players.map(seat => ({
+    id: seat.id, name: seat.name, isHost: seat.id === room.hostId, ready: seat.ready,
+    connected: seat.connected, away: seat.away,
+    graceRemainingMs: !seat.connected && seat.graceEndsAt ? Math.max(0, seat.graceEndsAt - now) : 0
+  }));
+}
+
 function publicRoom(room) {
   return {
     code: room.code,
@@ -220,7 +259,8 @@ function publicRoom(room) {
     maxPlayers: room.maxPlayers,
     gameMode: room.gameMode,
     started: room.started,
-    players: room.players.map(p => ({ id: p.id, name: p.name, isHost: p.id === room.hostId, ready: p.ready }))
+    graceMs: RECONNECT_GRACE_MS,
+    players: seatPresence(room)
   };
 }
 
@@ -228,11 +268,14 @@ function publicDraft(room) {
   const draft = room.draft;
   if (!draft) return null;
   return {
+    version: draft.version || 0,
     phase: draft.phase,
+    gameMode: room.gameMode,
     rosterSize: draft.rosterSize,
     teams: draft.teams,
     availablePlayers: draft.availablePlayers,
     currentAuctionPlayer: draft.currentAuctionPlayer,
+    auctionId: draft.auctionId || 0,
     highestBid: draft.highestBid,
     highestBidderId: draft.highestBidderId,
     activeAuctionPlayers: draft.activeAuctionPlayers,
@@ -244,7 +287,9 @@ function publicDraft(room) {
     lastPlacement: draft.lastPlacement || null,
     lineupReviewTeamId: draft.phase === 'lineup-review' ? draft.teams[draft.lineupReviewIndex]?.id || null : null,
     lineupsLocked: draft.lineupsLocked || [],
-    simulationSeed: draft.simulationSeed || null
+    simulationSeed: draft.simulationSeed || null,
+    events: draft.events || [],
+    presence: seatPresence(room)
   };
 }
 
@@ -255,11 +300,29 @@ function broadcastRoom(code) {
 }
 
 function broadcastDraft(room) {
-  if (room?.draft) io.to(room.code).emit('draft:state', publicDraft(room));
+  if (!room?.draft) return;
+  room.draft.version = (room.draft.version || 0) + 1;
+  io.to(room.code).emit('draft:state', publicDraft(room));
+  scheduleAutoAction(room);
 }
 
 function getRoom(code) {
   return rooms[String(code || '').toUpperCase()];
+}
+
+function seatById(room, seatId) {
+  return room?.players.find(seat => seat.id === seatId) || null;
+}
+
+function teamName(draft, teamId) {
+  return draft.teams.find(team => team.id === teamId)?.name || 'A player';
+}
+
+function pushEvent(draft, type, text, seatId = null) {
+  // Names like "Kelly Oubre Jr." already end a sentence.
+  text = text.replace(/\.\./g, '.');
+  draft.eventSeq = (draft.eventSeq || 0) + 1;
+  draft.events = [...(draft.events || []), { id: draft.eventSeq, type, text, seatId }].slice(-20);
 }
 
 function reserveNeeded(team, rosterSize) {
@@ -298,26 +361,6 @@ function calculateChemistry(drafted) {
     }
   }
   return clamp(score, 0, 100);
-}
-
-function placementScore(team) {
-  const starters = Object.values(team.lineup).filter(Boolean);
-  const ratings = starters.map(player => Number(player.slotRatings?.[player.slot] ?? player.rating ?? 0));
-  const starterScore = ratings.length ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length : 0;
-  const sorted = [...ratings].sort((a, b) => b - a);
-  const starPowerScore = sorted.length >= 2 ? sorted[0] * 0.65 + sorted[1] * 0.35 : (sorted[0] || 0);
-  const penalty = starters.reduce((sum, player) => sum + Math.max(0, Number(player.rating || 0) - Number(player.slotRatings?.[player.slot] ?? player.rating ?? 0)), 0);
-  const fitScore = Math.max(40, 100 - penalty * 3.5 + (calculateChemistry(team.drafted) - 50) * 0.4);
-  const missingSlots = slots.filter(slot => !team.lineup[slot]).length;
-  const ratingSpread = sorted.length ? sorted[0] - sorted[sorted.length - 1] : 0;
-  const balanceScore = Math.max(30, 100 - missingSlots * 25 - ratingSpread * 0.8);
-  const benchRatings = (team.bench || []).map(player => Number(player.rating || 0)).sort((a, b) => b - a);
-  const weights = [0.5, 0.3, 0.2, 0.12, 0.08];
-  const totalWeight = benchRatings.reduce((sum, _, index) => sum + (weights[index] || 0.05), 0);
-  const benchDepthScore = benchRatings.length
-    ? benchRatings.reduce((sum, value, index) => sum + value * (weights[index] || 0.05), 0) / totalWeight
-    : 50;
-  return starterScore * 0.45 + fitScore * 0.25 + balanceScore * 0.15 + benchDepthScore * 0.10 + starPowerScore * 0.05;
 }
 
 function tryRehomePlayer(team, player, blockedSlot = null, visited = new Set()) {
@@ -390,14 +433,32 @@ function optimizeBestLineup(team) {
   return { ok: true, score: best.score };
 }
 
+// Used only when an away seat must lock a lineup the optimizer cannot build
+// legally (for example, no eligible center): fill each slot with the best
+// remaining slot rating, ignoring eligibility, so the room can still finish.
+function greedyLineup(team) {
+  const remaining = [...team.drafted];
+  const lineup = { PG: null, SG: null, SF: null, PF: null, C: null };
+  for (const slot of slots) {
+    remaining.sort((a, b) => Number(b.slotRatings?.[slot] ?? b.rating ?? 0) - Number(a.slotRatings?.[slot] ?? a.rating ?? 0));
+    const pick = remaining.shift();
+    if (pick) lineup[slot] = { ...pick, slot };
+  }
+  team.lineup = lineup;
+  team.bench = remaining.map(player => ({ ...player, slot: 'BN' }));
+}
+
 function moveExistingPlayer(team, player, slot) {
   const savedLineup = { ...team.lineup };
   const savedBench = [...team.bench];
   detachPlayerFromTeam(team, player.id);
   let result;
   if (slot === 'BN') {
-    team.bench.push({ ...player, slot: 'BN' });
-    result = { ok: true, action: 'benched' };
+    if (team.bench.length >= team.benchLimit) result = { ok: false, reason: 'Bench is full' };
+    else {
+      team.bench.push({ ...player, slot: 'BN' });
+      result = { ok: true, action: 'benched' };
+    }
   } else {
     const displaced = team.lineup[slot];
     team.lineup[slot] = { ...player, slot };
@@ -418,6 +479,8 @@ function beginLineupReview(draft) {
   draft.phase = 'lineup-review';
   draft.lineupReviewIndex = 0;
   draft.lineupsLocked = [];
+  draft.currentAuctionPlayer = null;
+  pushEvent(draft, 'phase', 'Draft complete. Final lineup review begins.');
 }
 
 function startNextAuction(room) {
@@ -440,6 +503,7 @@ function startNextAuction(room) {
     beginLineupReview(draft);
     return;
   }
+  draft.auctionId = (draft.auctionId || 0) + 1;
   const nominator = draft.teams[draft.nominationIndex];
   draft.currentPlayerId = draft.activeAuctionPlayers.includes(nominator?.id)
     ? nominator.id
@@ -450,6 +514,7 @@ function startNextAuction(room) {
 function completeDraft(draft) {
   draft.phase = 'complete';
   if (!draft.simulationSeed) draft.simulationSeed = Math.floor(Math.random() * 0x7fffffff) + 1;
+  pushEvent(draft, 'phase', 'All lineups locked. Simulating the series.');
 }
 
 function resolveAuction(room) {
@@ -463,16 +528,318 @@ function resolveAuction(room) {
     draft.auctionHistory.push({ player: wonPlayer, winnerId: winner.id, price: draft.highestBid });
     draft.pendingPlacement = { teamId: winner.id, playerId: wonPlayer.id };
     draft.phase = 'placement';
+    pushEvent(draft, 'sold', `SOLD: ${player.name} to ${winner.name} for $${draft.highestBid}.`, winner.id);
     return;
   }
-  if (player) draft.availablePlayers.push(player);
+  if (player) {
+    draft.availablePlayers.push(player);
+    pushEvent(draft, 'unsold', `No bids on ${player.name}. He goes back to the end of the pool.`);
+  }
   draft.nominationIndex = nextEligibleNominator(draft, draft.nominationIndex + 1);
   draft.round += 1;
   startNextAuction(room);
 }
 
-function findRoomBySocket(socketId) {
-  return Object.values(rooms).find(room => room.players.some(p => p.id === socketId));
+// ---- Draft commands ----
+// Each returns a result object and mutates the draft only when ok. They are
+// called by socket handlers (for connected seats) and by the away-seat
+// fallback, so both paths enforce the same rules.
+
+function applyBid(room, seatId, bid, auctionId, auto = false) {
+  const draft = room.draft;
+  if (!draft || draft.phase !== 'auction') return { ok: false, error: 'No live auction' };
+  if (auctionId != null && auctionId !== draft.auctionId) return { ok: false, error: 'That auction already ended' };
+  if (draft.currentPlayerId !== seatId) return { ok: false, error: 'It is not your turn' };
+  const team = draft.teams.find(item => item.id === seatId);
+  const amount = Number(bid);
+  const minimum = draft.highestBid + 1;
+  const cap = maxBid(team, draft.rosterSize);
+  if (cap < minimum) return { ok: false, error: `You can bid at most $${cap} (keeping $${reserveNeeded(team, draft.rosterSize)} for open roster spots), so you cannot raise to $${minimum}.` };
+  if (!Number.isInteger(amount) || amount < minimum || amount > cap) {
+    const reserve = reserveNeeded(team, draft.rosterSize);
+    return { ok: false, error: amount > cap && reserve > 0
+      ? `Max bid is $${cap}: $${reserve} of your $${team.budget} is reserved for ${reserve} open roster spot${reserve === 1 ? '' : 's'}.`
+      : `Bid must be $${minimum}–$${cap}` };
+  }
+  draft.highestBid = amount;
+  draft.highestBidderId = seatId;
+  const active = draft.activeAuctionPlayers;
+  const at = active.indexOf(seatId);
+  draft.currentPlayerId = active[(at + 1) % active.length];
+  pushEvent(draft, auto ? 'auto' : 'bid', auto
+    ? `${team.name} is away and nobody else can bid, so the server opened at $${amount} on ${draft.currentAuctionPlayer.name} to keep the draft moving.`
+    : `${team.name} bid $${amount} on ${draft.currentAuctionPlayer.name}.`, seatId);
+  return { ok: true, bid: amount };
+}
+
+function applyFold(room, seatId, auctionId, auto = false) {
+  const draft = room.draft;
+  if (!draft || draft.phase !== 'auction') return { ok: false, error: 'No live auction' };
+  if (auctionId != null && auctionId !== draft.auctionId) return { ok: false, error: 'That auction already ended' };
+  if (draft.currentPlayerId !== seatId) return { ok: false, error: 'It is not your turn' };
+  pushEvent(draft, auto ? 'auto' : 'fold', auto
+    ? `${teamName(draft, seatId)} is away, so the server folded for them.`
+    : `${teamName(draft, seatId)} folded.`, seatId);
+  const currentIndex = draft.activeAuctionPlayers.indexOf(seatId);
+  draft.activeAuctionPlayers = draft.activeAuctionPlayers.filter(id => id !== seatId);
+  if (draft.activeAuctionPlayers.length <= 1) {
+    resolveAuction(room);
+  } else {
+    // Mirror nextAuctionTurn() in the client: reset to the removed index,
+    // then advance once to the next active bidder.
+    const baseIndex = currentIndex >= draft.activeAuctionPlayers.length ? 0 : currentIndex;
+    draft.currentPlayerId = draft.activeAuctionPlayers[(baseIndex + 1) % draft.activeAuctionPlayers.length];
+  }
+  return { ok: true };
+}
+
+function applyPlacement(room, seatId, rawSlot, playerId, auto = false) {
+  const draft = room.draft;
+  if (!draft || draft.phase !== 'placement') return { ok: false, error: 'No player is waiting for placement' };
+  const pending = draft.pendingPlacement;
+  if (pending?.teamId !== seatId) return { ok: false, error: 'Only the winning bidder can place this player' };
+  if (playerId != null && playerId !== pending.playerId) return { ok: false, error: 'That player was already placed' };
+  const team = draft.teams.find(item => item.id === seatId);
+  const player = team?.drafted.find(item => item.id === pending.playerId);
+  const slot = String(rawSlot || '').toUpperCase();
+  if (!player || !['PG', 'SG', 'SF', 'PF', 'C', 'BN'].includes(slot)) return { ok: false, error: 'Invalid roster slot' };
+  if (slot === 'BN') {
+    if (team.bench.length >= team.benchLimit) return { ok: false, error: 'Bench is full' };
+    team.bench.push({ ...player, slot: 'BN' });
+    draft.lastPlacement = { teamId: team.id, playerId: player.id, slot, action: 'benched' };
+  } else {
+    const displaced = team.lineup[slot];
+    // Put the winner in their requested slot, then rehome the displaced
+    // player through a bounded chain of valid positions if necessary.
+    team.lineup[slot] = { ...player, slot };
+    const reposition = displaced ? tryRehomePlayer(team, displaced, slot) : { ok: true, action: `placed-to-${slot}` };
+    if (!reposition.ok) {
+      team.lineup[slot] = displaced || null;
+      return { ok: false, error: reposition.reason };
+    }
+    draft.lastPlacement = { teamId: team.id, playerId: player.id, slot, action: reposition.action };
+  }
+  pushEvent(draft, auto ? 'auto' : 'placed', auto
+    ? `${team.name} is away, so the server placed ${player.name} at ${slot === 'BN' ? 'the bench' : slot}.`
+    : `${team.name} placed ${player.name} at ${slot === 'BN' ? 'the bench' : slot}.`, seatId);
+  draft.pendingPlacement = null;
+  draft.nominationIndex = nextEligibleNominator(draft, draft.nominationIndex + 1);
+  draft.round += 1;
+  if (draft.teams.every(item => item.drafted.length >= draft.rosterSize)) beginLineupReview(draft);
+  else startNextAuction(room);
+  return { ok: true };
+}
+
+// Placement order for an away seat: best-rated open slot the player is
+// eligible for, then the bench, then any open slot, then the best slot with
+// the normal bump chain.
+function autoPlacementSlots(team, player) {
+  // Ties go to the listed primary position, then the secondary one.
+  const preference = slot => slot === player.position ? 2 : slot === player.secondaryPosition ? 1 : 0;
+  const byRating = [...slots].sort((a, b) =>
+    Number(player.slotRatings?.[b] ?? 0) - Number(player.slotRatings?.[a] ?? 0) || preference(b) - preference(a));
+  const eligible = eligibleSlotsFor(player);
+  const open = byRating.filter(slot => !team.lineup[slot]);
+  return [...new Set([
+    ...open.filter(slot => eligible.includes(slot)),
+    ...(team.bench.length < team.benchLimit ? ['BN'] : []),
+    ...open,
+    ...byRating
+  ])];
+}
+
+function getReviewTeam(room, seatId) {
+  const draft = room.draft;
+  if (!draft || draft.phase !== 'lineup-review') return { error: 'Final lineup review is not active' };
+  const team = draft.teams[draft.lineupReviewIndex];
+  if (!team || team.id !== seatId) return { error: 'It is not your lineup review turn' };
+  return { team };
+}
+
+function applyLock(room, seatId, auto = false) {
+  const draft = room.draft;
+  const { team, error } = getReviewTeam(room, seatId);
+  if (error) return { ok: false, error };
+  if (auto) {
+    if (!lineupIsReady(team, draft.rosterSize) && !optimizeBestLineup(team).ok) greedyLineup(team);
+  }
+  if (!lineupIsReady(team, draft.rosterSize)) {
+    return { ok: false, error: 'Fill the five starters and place every drafted player before locking.' };
+  }
+  draft.lineupsLocked.push(team.id);
+  draft.lineupReviewIndex += 1;
+  pushEvent(draft, auto ? 'auto' : 'locked', auto
+    ? `${team.name} is away, so the server set their best lineup and locked it.`
+    : `${team.name} locked their lineup.`, seatId);
+  if (draft.lineupReviewIndex >= draft.teams.length) completeDraft(draft);
+  return { ok: true };
+}
+
+// ---- Away-seat fallback ----
+// After the grace period a seat is "away". Whenever the draft is waiting on an
+// away seat, the server acts for it after a short visible delay:
+//   auction turn      -> fold (a standing high bid stays binding)
+//   placement owed    -> best open eligible slot, else bench, else best slot
+//   lineup review     -> Best Lineup, then lock
+function actorFor(draft) {
+  if (!draft) return null;
+  if (draft.phase === 'auction') return draft.currentPlayerId;
+  if (draft.phase === 'placement') return draft.pendingPlacement?.teamId || null;
+  if (draft.phase === 'lineup-review') return draft.teams[draft.lineupReviewIndex]?.id || null;
+  return null;
+}
+
+function scheduleAutoAction(room) {
+  clearTimeout(room.autoTimer);
+  room.autoTimer = null;
+  const actorId = actorFor(room.draft);
+  const seat = seatById(room, actorId);
+  if (!seat?.away) return;
+  const version = room.draft.version;
+  room.autoTimer = setTimeout(() => performAutoAction(room.code, actorId, version), AUTO_ACTION_DELAY_MS);
+}
+
+function performAutoAction(code, actorId, version) {
+  const room = rooms[code];
+  const draft = room?.draft;
+  if (!draft || draft.version !== version || actorFor(draft) !== actorId) return;
+  const seat = seatById(room, actorId);
+  if (!seat?.away) return;
+  let result = { ok: false };
+  if (draft.phase === 'auction') {
+    // If nobody connected can still buy this player, folding would send the
+    // same player round the pool forever. Take him at the $1 opening instead.
+    const othersAway = draft.activeAuctionPlayers
+      .filter(id => id !== actorId)
+      .every(id => seatById(room, id)?.away);
+    result = draft.highestBid === 0 && othersAway
+      ? applyBid(room, actorId, 1, draft.auctionId, true)
+      : applyFold(room, actorId, draft.auctionId, true);
+  } else if (draft.phase === 'placement') {
+    const team = draft.teams.find(item => item.id === actorId);
+    const player = team?.drafted.find(item => item.id === draft.pendingPlacement.playerId);
+    for (const slot of autoPlacementSlots(team, player)) {
+      result = applyPlacement(room, actorId, slot, player.id, true);
+      if (result.ok) break;
+    }
+  } else if (draft.phase === 'lineup-review') {
+    result = applyLock(room, actorId, true);
+  }
+  if (result.ok) broadcastDraft(room);
+  else console.error(`Auto action failed in room ${code} for ${actorId}:`, result.error);
+}
+
+// ---- Connection lifecycle ----
+
+function bindSocketToSeat(socket, room, seat) {
+  if (seat.socketId && seat.socketId !== socket.id) {
+    // The same person opened the room again (new tab, second phone). The
+    // newest connection owns the seat; tell the old one it was replaced.
+    const previous = io.sockets.sockets.get(seat.socketId);
+    if (previous) {
+      previous.emit('seat:replaced');
+      previous.leave(room.code);
+      previous.data.seatId = null;
+      previous.data.code = null;
+    }
+  }
+  clearTimeout(seat.graceTimer);
+  seat.graceTimer = null;
+  seat.socketId = socket.id;
+  seat.connected = true;
+  seat.away = false;
+  seat.graceEndsAt = null;
+  socket.data.code = room.code;
+  socket.data.seatId = seat.id;
+  socket.join(room.code);
+  clearTimeout(room.cleanupTimer);
+  room.cleanupTimer = null;
+}
+
+function boundSeat(socket) {
+  const room = getRoom(socket.data.code);
+  const seat = seatById(room, socket.data.seatId);
+  if (!room || !seat || seat.socketId !== socket.id) return null;
+  return { room, seat };
+}
+
+function credentialsFor(seat) {
+  return { seatId: seat.id, token: seat.token };
+}
+
+function reassignHostIfNeeded(room) {
+  const host = seatById(room, room.hostId);
+  if (host && !host.away) return;
+  const next = room.players.find(seat => seat.connected);
+  if (!next || next.id === room.hostId) return;
+  room.hostId = next.id;
+  // A started room whose host vanished before building the pool would be
+  // stuck; ask the new host's browser to initialize it.
+  if (room.started && !room.draft) io.to(next.socketId).emit('room:started', publicRoom(room));
+}
+
+function onGraceExpired(code, seatId) {
+  const room = rooms[code];
+  const seat = seatById(room, seatId);
+  if (!room || !seat || seat.connected) return;
+  seat.graceTimer = null;
+  seat.away = true;
+  if (!room.started) {
+    // Lobby seats are released so someone else can take the spot.
+    room.players = room.players.filter(item => item.id !== seatId);
+    if (!room.players.length) { delete rooms[code]; return; }
+  }
+  reassignHostIfNeeded(room);
+  broadcastRoom(code);
+  if (room.draft) {
+    pushEvent(room.draft, 'away', `${seat.name} did not reconnect in ${Math.round(RECONNECT_GRACE_MS / 1000)}s. The server will act for them until they return.`, seat.id);
+    broadcastDraft(room);
+  }
+}
+
+function scheduleCleanupIfEmpty(room) {
+  if (room.players.some(seat => seat.connected)) return;
+  clearTimeout(room.cleanupTimer);
+  room.cleanupTimer = setTimeout(() => {
+    const current = rooms[room.code];
+    if (current && !current.players.some(seat => seat.connected)) {
+      clearTimeout(current.autoTimer);
+      current.players.forEach(seat => clearTimeout(seat.graceTimer));
+      delete rooms[room.code];
+    }
+  }, room.started ? EMPTY_ROOM_TTL_MS : RECONNECT_GRACE_MS + 1000);
+}
+
+function markDisconnected(room, seat) {
+  seat.socketId = null;
+  seat.connected = false;
+  seat.graceEndsAt = Date.now() + RECONNECT_GRACE_MS;
+  clearTimeout(seat.graceTimer);
+  seat.graceTimer = setTimeout(() => onGraceExpired(room.code, seat.id), RECONNECT_GRACE_MS);
+  broadcastRoom(room.code);
+  if (room.draft) {
+    pushEvent(room.draft, 'presence', `${seat.name} disconnected. Waiting up to ${Math.round(RECONNECT_GRACE_MS / 1000)}s for them to reconnect.`, seat.id);
+    broadcastDraft(room);
+  }
+  scheduleCleanupIfEmpty(room);
+}
+
+// Wraps a seat command with replay protection. A retried command carries the
+// same cmdId, so the server returns the first result instead of applying it
+// twice (e.g. the ack was lost when a phone dropped off Wi-Fi).
+function runCommand(socket, payload, callback, handler) {
+  const context = boundSeat(socket);
+  if (!context) return callback?.({ ok: false, error: 'Your seat is not connected yet. Reconnecting…', code: 'NO_SEAT' });
+  const { room, seat } = context;
+  const cmdId = typeof payload?.cmdId === 'string' && payload.cmdId ? payload.cmdId.slice(0, 64) : null;
+  if (cmdId && seat.commands.has(cmdId)) return callback?.({ ...seat.commands.get(cmdId), duplicate: true });
+  const result = handler(room, seat) || { ok: false, error: 'Command failed' };
+  if (cmdId) {
+    seat.commands.set(cmdId, result);
+    if (seat.commands.size > COMMAND_MEMORY) seat.commands.delete(seat.commands.keys().next().value);
+  }
+  callback?.(result);
+  if (result.ok && result.changed !== false) broadcastDraft(room);
 }
 
 io.on('connection', socket => {
@@ -482,29 +849,31 @@ io.on('connection', socket => {
       return callback?.({ ok: false, error: 'Missing name or maxPlayers' });
     }
     const code = generateCode();
+    const seat = createSeat(String(name).slice(0, 40), true);
     const room = {
       code,
-      hostId: socket.id,
+      hostId: seat.id,
       maxPlayers: Number(maxPlayers),
-      gameMode: gameMode || 'starters5',
+      gameMode: gameMode === 'fullRoster10' ? 'fullRoster10' : 'starters5',
       started: false,
-      players: [{ id: socket.id, name, ready: true }]
+      players: [seat]
     };
     rooms[code] = room;
-    socket.join(code);
-    callback?.({ ok: true, room: publicRoom(room) });
+    bindSocketToSeat(socket, room, seat);
+    callback?.({ ok: true, room: publicRoom(room), seat: credentialsFor(seat) });
   });
 
   socket.on('room:join', (payload, callback) => {
     const { code, name } = payload || {};
-    const room = rooms[(code || '').toUpperCase()];
+    const room = getRoom(code);
     if (!room) return callback?.({ ok: false, error: 'Room not found' });
-    if (room.started) return callback?.({ ok: false, error: 'Draft already started' });
+    if (room.started) return callback?.({ ok: false, error: 'Draft already started. If you were in this room, reopen it on the device you joined from.' });
     if (room.players.length >= room.maxPlayers) return callback?.({ ok: false, error: 'Room is full' });
 
-    room.players.push({ id: socket.id, name: name || `Player ${room.players.length + 1}`, ready: false });
-    socket.join(room.code);
-    callback?.({ ok: true, room: publicRoom(room) });
+    const seat = createSeat(String(name || `Player ${room.players.length + 1}`).slice(0, 40), false);
+    room.players.push(seat);
+    bindSocketToSeat(socket, room, seat);
+    callback?.({ ok: true, room: publicRoom(room), seat: credentialsFor(seat) });
     broadcastRoom(room.code);
     // Private rooms begin as soon as every invited seat is occupied. This
     // avoids the old host-only Ready/Start dead end.
@@ -514,22 +883,67 @@ io.on('connection', socket => {
     }
   });
 
-  socket.on('room:set_ready', (payload, callback) => {
-    const { code, ready } = payload || {};
-    const room = rooms[(code || '').toUpperCase()];
-    if (!room) return callback?.({ ok: false, error: 'Room not found' });
-    const player = room.players.find(p => p.id === socket.id);
-    if (!player) return callback?.({ ok: false, error: 'Not in this room' });
-    player.ready = !!ready;
-    callback?.({ ok: true });
+  // Reclaim a seat after a refresh or reconnect.
+  socket.on('room:resume', (payload, callback) => {
+    const room = getRoom(payload?.code);
+    if (!room) return callback?.({ ok: false, code: 'ROOM_GONE', error: 'That room has ended or the server restarted.' });
+    const seat = seatById(room, payload?.seatId);
+    if (!seat || !tokensMatch(seat.token, payload?.token)) {
+      return callback?.({ ok: false, code: 'SEAT_GONE', error: 'Your seat in this room is no longer held.' });
+    }
+    const wasAway = seat.away;
+    bindSocketToSeat(socket, room, seat);
+    callback?.({ ok: true, room: publicRoom(room), seat: credentialsFor(seat), state: publicDraft(room) });
     broadcastRoom(room.code);
+    if (room.draft) {
+      pushEvent(room.draft, 'presence', wasAway ? `${seat.name} is back and in control again.` : `${seat.name} reconnected.`, seat.id);
+      broadcastDraft(room);
+    }
+  });
+
+  socket.on('room:leave', (payload, callback) => {
+    const context = boundSeat(socket);
+    if (!context) return callback?.({ ok: true });
+    const { room, seat } = context;
+    socket.leave(room.code);
+    socket.data.seatId = null;
+    socket.data.code = null;
+    if (!room.started) {
+      room.players = room.players.filter(item => item.id !== seat.id);
+      if (!room.players.length) { delete rooms[room.code]; return callback?.({ ok: true }); }
+      if (room.hostId === seat.id) room.hostId = room.players[0].id;
+      broadcastRoom(room.code);
+      return callback?.({ ok: true });
+    }
+    // A team cannot leave a started draft; leaving skips the grace period.
+    seat.socketId = null;
+    seat.connected = false;
+    seat.away = true;
+    seat.graceEndsAt = null;
+    clearTimeout(seat.graceTimer);
+    reassignHostIfNeeded(room);
+    broadcastRoom(room.code);
+    if (room.draft) {
+      pushEvent(room.draft, 'away', `${seat.name} left the room. The server will act for them.`, seat.id);
+      broadcastDraft(room);
+    }
+    scheduleCleanupIfEmpty(room);
+    callback?.({ ok: true });
+  });
+
+  socket.on('room:set_ready', (payload, callback) => {
+    const context = boundSeat(socket);
+    if (!context) return callback?.({ ok: false, error: 'Not in this room' });
+    context.seat.ready = !!payload?.ready;
+    callback?.({ ok: true });
+    broadcastRoom(context.room.code);
   });
 
   socket.on('room:start', (payload, callback) => {
-    const { code } = payload || {};
-    const room = rooms[(code || '').toUpperCase()];
-    if (!room) return callback?.({ ok: false, error: 'Room not found' });
-    if (room.hostId !== socket.id) return callback?.({ ok: false, error: 'Only the host can start' });
+    const context = boundSeat(socket);
+    if (!context) return callback?.({ ok: false, error: 'Room not found' });
+    const { room, seat } = context;
+    if (room.hostId !== seat.id) return callback?.({ ok: false, error: 'Only the host can start' });
     if (room.players.length !== room.maxPlayers) return callback?.({ ok: false, error: 'Waiting for the room to fill' });
 
     room.started = true;
@@ -538,9 +952,10 @@ io.on('connection', socket => {
   });
 
   socket.on('draft:initialize', (payload, callback) => {
-    const room = getRoom(payload?.code);
-    if (!room) return callback?.({ ok: false, error: 'Room not found' });
-    if (room.hostId !== socket.id) return callback?.({ ok: false, error: 'Only the host can initialize this draft' });
+    const context = boundSeat(socket);
+    if (!context) return callback?.({ ok: false, error: 'Room not found' });
+    const { room, seat } = context;
+    if (room.hostId !== seat.id) return callback?.({ ok: false, error: 'Only the host can initialize this draft' });
     if (!room.started) return callback?.({ ok: false, error: 'Room has not started' });
     if (room.draft) return callback?.({ ok: true, state: publicDraft(room) });
     const rosterSize = room.gameMode === 'fullRoster10' ? 10 : 5;
@@ -554,161 +969,55 @@ io.on('connection', socket => {
     }));
     room.draft = { phase: 'auction', rosterSize, teams, availablePlayers: pool, currentAuctionPlayer: null,
       highestBid: 0, highestBidderId: null, activeAuctionPlayers: [], currentPlayerId: null,
-      nominationIndex: 0, round: 1, pendingPlacement: null, auctionHistory: [], lastPlacement: null };
+      nominationIndex: 0, round: 1, pendingPlacement: null, auctionHistory: [], lastPlacement: null,
+      version: 0, auctionId: 0, events: [], eventSeq: 0 };
     startNextAuction(room);
-    callback?.({ ok: true, state: publicDraft(room) });
-    broadcastDraft(room);
-  });
-
-  socket.on('draft:bid', (payload, callback) => {
-    const room = getRoom(payload?.code);
-    const draft = room?.draft;
-    if (!draft || draft.phase !== 'auction') return callback?.({ ok: false, error: 'No live auction' });
-    if (draft.currentPlayerId !== socket.id) return callback?.({ ok: false, error: 'It is not your turn' });
-    const team = draft.teams.find(item => item.id === socket.id);
-    const bid = Number(payload?.bid);
-    const minimum = draft.highestBid + 1;
-    const cap = maxBid(team, draft.rosterSize);
-    if (!Number.isInteger(bid) || bid < minimum || bid > cap) return callback?.({ ok: false, error: `Bid must be $${minimum}–$${cap}` });
-    draft.highestBid = bid;
-    draft.highestBidderId = socket.id;
-    const active = draft.activeAuctionPlayers;
-    const at = active.indexOf(socket.id);
-    draft.currentPlayerId = active[(at + 1) % active.length];
     callback?.({ ok: true });
     broadcastDraft(room);
   });
 
-  socket.on('draft:fold', (payload, callback) => {
-    const room = getRoom(payload?.code);
-    const draft = room?.draft;
-    if (!draft || draft.phase !== 'auction') return callback?.({ ok: false, error: 'No live auction' });
-    if (draft.currentPlayerId !== socket.id) return callback?.({ ok: false, error: 'It is not your turn' });
-    const currentIndex = draft.activeAuctionPlayers.indexOf(socket.id);
-    draft.activeAuctionPlayers = draft.activeAuctionPlayers.filter(id => id !== socket.id);
-    if (draft.activeAuctionPlayers.length <= 1) {
-      if (!draft.highestBidderId && draft.activeAuctionPlayers.length === 1) draft.highestBidderId = null;
-      resolveAuction(room);
-    } else {
-      // Mirror nextAuctionTurn() in the original index: reset to the removed
-      // index, then advance once to the next active bidder.
-      const baseIndex = currentIndex >= draft.activeAuctionPlayers.length ? 0 : currentIndex;
-      draft.currentPlayerId = draft.activeAuctionPlayers[(baseIndex + 1) % draft.activeAuctionPlayers.length];
-    }
-    callback?.({ ok: true });
-    broadcastDraft(room);
-  });
+  socket.on('draft:bid', (payload, callback) => runCommand(socket, payload, callback,
+    (room, seat) => applyBid(room, seat.id, payload?.bid, payload?.auctionId)));
 
-  socket.on('draft:place', (payload, callback) => {
-    const room = getRoom(payload?.code);
-    const draft = room?.draft;
-    if (!draft || draft.phase !== 'placement') return callback?.({ ok: false, error: 'No player is waiting for placement' });
-    const pending = draft.pendingPlacement;
-    if (pending?.teamId !== socket.id) return callback?.({ ok: false, error: 'Only the winning bidder can place this player' });
-    const team = draft.teams.find(item => item.id === socket.id);
-    const player = team?.drafted.find(item => item.id === pending.playerId);
+  socket.on('draft:fold', (payload, callback) => runCommand(socket, payload, callback,
+    (room, seat) => applyFold(room, seat.id, payload?.auctionId)));
+
+  socket.on('draft:place', (payload, callback) => runCommand(socket, payload, callback,
+    (room, seat) => applyPlacement(room, seat.id, payload?.slot, payload?.playerId)));
+
+  socket.on('lineup:best', (payload, callback) => runCommand(socket, payload, callback, (room, seat) => {
+    const { team, error } = getReviewTeam(room, seat.id);
+    if (error) return { ok: false, error };
+    const result = optimizeBestLineup(team);
+    return result.ok ? result : { ok: false, error: `${result.reason}. Move players by hand instead.` };
+  }));
+
+  socket.on('lineup:reset', (payload, callback) => runCommand(socket, payload, callback, (room, seat) => {
+    const { team, error } = getReviewTeam(room, seat.id);
+    if (error) return { ok: false, error };
+    resetLineup(team);
+    return { ok: true };
+  }));
+
+  socket.on('lineup:move', (payload, callback) => runCommand(socket, payload, callback, (room, seat) => {
+    const { team, error } = getReviewTeam(room, seat.id);
+    if (error) return { ok: false, error };
     const slot = String(payload?.slot || '').toUpperCase();
-    if (!player || !['PG', 'SG', 'SF', 'PF', 'C', 'BN'].includes(slot)) return callback?.({ ok: false, error: 'Invalid roster slot' });
-    if (slot === 'BN') {
-      if (team.bench.length >= team.benchLimit) return callback?.({ ok: false, error: 'Bench is full' });
-      team.bench.push({ ...player, slot: 'BN' });
-      draft.lastPlacement = { teamId: team.id, playerId: player.id, slot, action: 'benched' };
-    } else {
-      const displaced = team.lineup[slot];
-      // Put the winner in their requested slot, then rehome the displaced
-      // player through a bounded chain of valid positions if necessary.
-      team.lineup[slot] = { ...player, slot };
-      const reposition = displaced ? tryRehomePlayer(team, displaced, slot) : { ok: true, action: `placed-to-${slot}` };
-      if (!reposition.ok) {
-        if (displaced) team.lineup[slot] = displaced;
-        else delete team.lineup[slot];
-        return callback?.({ ok: false, error: reposition.reason });
-      }
-      draft.lastPlacement = { teamId: team.id, playerId: player.id, slot, action: reposition.action };
-    }
-    draft.pendingPlacement = null;
-    draft.nominationIndex = nextEligibleNominator(draft, draft.nominationIndex + 1);
-    draft.round += 1;
-    if (draft.teams.every(item => item.drafted.length >= draft.rosterSize)) beginLineupReview(draft);
-    else startNextAuction(room);
-    callback?.({ ok: true });
-    broadcastDraft(room);
-  });
+    const player = team.drafted.find(item => item.id === payload?.playerId);
+    if (!player || !['PG', 'SG', 'SF', 'PF', 'C', 'BN'].includes(slot)) return { ok: false, error: 'Invalid player or roster slot' };
+    const result = moveExistingPlayer(team, player, slot);
+    if (!result.ok) return { ok: false, error: result.reason || 'Move could not be completed' };
+    room.draft.lastPlacement = { teamId: team.id, playerId: player.id, slot, action: result.action };
+    return { ok: true };
+  }));
 
-  const getEditableReviewTeam = (payload, callback) => {
-    const room = getRoom(payload?.code);
-    const draft = room?.draft;
-    if (!draft || draft.phase !== 'lineup-review') {
-      callback?.({ ok: false, error: 'Final lineup review is not active' });
-      return null;
-    }
-    const team = draft.teams[draft.lineupReviewIndex];
-    if (!team || team.id !== socket.id) {
-      callback?.({ ok: false, error: 'It is not your lineup review turn' });
-      return null;
-    }
-    return { room, draft, team };
-  };
-
-  socket.on('lineup:best', (payload, callback) => {
-    const context = getEditableReviewTeam(payload, callback);
-    if (!context) return;
-    const result = optimizeBestLineup(context.team);
-    if (!result.ok) return callback?.(result);
-    callback?.({ ok: true, score: result.score });
-    broadcastDraft(context.room);
-  });
-
-  socket.on('lineup:reset', (payload, callback) => {
-    const context = getEditableReviewTeam(payload, callback);
-    if (!context) return;
-    resetLineup(context.team);
-    callback?.({ ok: true });
-    broadcastDraft(context.room);
-  });
-
-  socket.on('lineup:move', (payload, callback) => {
-    const context = getEditableReviewTeam(payload, callback);
-    if (!context) return;
-    const slot = String(payload?.slot || '').toUpperCase();
-    const player = context.team.drafted.find(item => item.id === payload?.playerId);
-    if (!player || !['PG', 'SG', 'SF', 'PF', 'C', 'BN'].includes(slot)) return callback?.({ ok: false, error: 'Invalid player or roster slot' });
-    const result = moveExistingPlayer(context.team, player, slot);
-    if (!result.ok) return callback?.({ ok: false, error: result.reason || 'Move could not be completed' });
-    context.draft.lastPlacement = { teamId: context.team.id, playerId: player.id, slot, action: result.action };
-    callback?.({ ok: true });
-    broadcastDraft(context.room);
-  });
-
-  socket.on('lineup:lock', (payload, callback) => {
-    const context = getEditableReviewTeam(payload, callback);
-    if (!context) return;
-    if (!lineupIsReady(context.team, context.draft.rosterSize)) {
-      return callback?.({ ok: false, error: 'Fill the five starters and place every drafted player before locking.' });
-    }
-    context.draft.lineupsLocked.push(context.team.id);
-    context.draft.lineupReviewIndex += 1;
-    if (context.draft.lineupReviewIndex >= context.draft.teams.length) completeDraft(context.draft);
-    callback?.({ ok: true });
-    broadcastDraft(context.room);
-  });
+  socket.on('lineup:lock', (payload, callback) => runCommand(socket, payload, callback,
+    (room, seat) => applyLock(room, seat.id)));
 
   socket.on('disconnect', () => {
-    const room = findRoomBySocket(socket.id);
-    if (!room) return;
-
-    room.players = room.players.filter(p => p.id !== socket.id);
-
-    if (room.players.length === 0) {
-      delete rooms[room.code];
-      return;
-    }
-
-    if (room.hostId === socket.id) {
-      room.hostId = room.players[0].id;
-    }
-
-    broadcastRoom(room.code);
+    const context = boundSeat(socket);
+    if (!context) return;
+    markDisconnected(context.room, context.seat);
   });
 });
 

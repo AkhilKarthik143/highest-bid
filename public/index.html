@@ -734,6 +734,7 @@
                 <button class="btn btn-primary" id="startBtn">Start Draft</button>
                 <button class="btn btn-secondary" id="lobbyBtn">Open Lobby</button>
               </div>
+              <div id="rejoinPanel" class="rejoin-panel" hidden></div>
               <div id="setupError" class="muted" style="margin-top:10px;color:#ff8c8c;display:none;"></div>
               <div id="setupStatus" class="footer"></div>
             </div>
@@ -781,6 +782,7 @@
 
       <div id="draftScreen" class="screen">
         <span class="sr-only">Round <span id="roundNum">1</span></span>
+        <div class="presence-bar" data-presence-bar hidden></div>
         <div class="draft-room">
           <section class="auction-stage" aria-labelledby="playerName">
             <p class="auction-status" id="auctionStatus" role="status" aria-live="polite"></p>
@@ -826,6 +828,7 @@
           <span class="panel-meta" id="lineupReviewMeta"></span>
         </div>
         <ul class="lock-strip" id="lockStrip" aria-label="Lineup lock status"></ul>
+        <div class="presence-bar" data-presence-bar hidden></div>
         <div class="review-grid">
           <section class="panel-card" aria-labelledby="startersTitle">
             <div class="panel-head"><h2 id="startersTitle">Starting five</h2><span class="panel-meta" id="startersMeta"></span></div>
@@ -847,6 +850,7 @@
           <section class="hb-hero"><div class="hb-headline" id="hbHeadline">— WINS THE SERIES</div><div class="hb-divider" id="hbDivider"></div></section>
           <section class="hb-matchup" id="hbMatchup"></section>
           <section class="hb-section"><div class="hb-section-title">Final lineups</div><div id="hbFinalLineups" class="compare-lineups"></div></section>
+          <section class="hb-section" id="hbWhySection"><div class="hb-section-title">Why the model leaned this way</div><div id="hbWhy"></div></section>
           <section class="hb-section"><div class="hb-section-title">Series simulation</div><div class="hb-table-wrap"><table class="hb-table"><thead><tr><th>Game</th><th id="hbColA">Player 1</th><th id="hbColB">Player 2</th><th>Winner</th></tr></thead><tbody id="hbTableBody"></tbody></table></div></section>
           <section class="hb-section"><div class="hb-section-title">Stat comparison</div><div id="hbStatComparison" class="hb-comparison"></div></section>
           <section class="hb-section"><div class="hb-section-title">Auction recap</div><div class="hb-table-wrap"><table class="hb-table hb-recap"><thead><tr><th>Player</th><th>Pos</th><th id="hbRecapA">Player 1</th><th id="hbRecapB">Player 2</th><th>Winner</th></tr></thead><tbody id="hbAuctionRecap"></tbody></table></div></section>
@@ -855,6 +859,9 @@
       </div>
     </div>
   </main>
+
+  <div id="connBanner" class="conn-banner" role="status" aria-live="assertive" hidden></div>
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <!-- Phase action bar: only the controls for the current phase are shown. -->
   <div class="action-bar" id="actionBar" hidden>
@@ -967,6 +974,32 @@
     // state is moved to the server, so keep those two capabilities separate.
     const ONLINE_LOBBY_ENABLED = true;
     const ONLINE_DRAFT_ENABLED = true;
+
+    // Seat credentials for online rooms. sessionStorage survives a refresh of
+    // this tab and keeps two test tabs in one browser as separate seats.
+    // localStorage only powers the explicit "Rejoin" button after the tab was
+    // closed; it never auto-claims a seat.
+    const SEAT_KEY = 'highest-bid-seat';
+    const seatStore = {
+      read(storage) {
+        try {
+          const value = JSON.parse(storage.getItem(SEAT_KEY) || 'null');
+          return value && value.code && value.seatId && value.token ? value : null;
+        } catch { return null; }
+      },
+      write(seat) {
+        [sessionStorage, localStorage].forEach(storage => {
+          try { storage.setItem(SEAT_KEY, JSON.stringify(seat)); } catch {}
+        });
+      },
+      clear() {
+        [sessionStorage, localStorage].forEach(storage => {
+          try { storage.removeItem(SEAT_KEY); } catch {}
+        });
+      }
+    };
+    const newCommandId = () => (window.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+    const escapeHtml = value => esc(value);
 
     function normalizeHeader(header) {
       return (header || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
@@ -1830,7 +1863,19 @@
         this.auctionHistory = [];
         this.recentPoolHistory = [];
         this.poolHistoryLimit = 3;
+        // Online seat state. seat = { code, seatId, token, name }.
+        this.seat = null;
+        this.seatBound = false;
+        this.connection = 'idle';
+        this.pendingCommand = null;
+        this.presence = new Map();
+        this.lastEventId = null;
+        this.lastOnlineState = null;
+        this.auctionId = null;
+        this.presenceTicker = null;
       }
+
+      get seatId() { return this.seat?.seatId || null; }
 
       rememberPool(pool) {
         this.recentPoolHistory.unshift(pool.map(p => p.id));
@@ -1898,9 +1943,255 @@
           document.querySelector('[data-mode="join"]').classList.add('active');
           document.getElementById('roomCodeInput').value = requestedRoom.toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 6);
         }
+        // A refreshed tab still holds its seat credential: reclaim it.
+        const activeSeat = ONLINE_LOBBY_ENABLED ? seatStore.read(sessionStorage) : null;
+        if (activeSeat && (!requestedRoom || requestedRoom.toUpperCase() === activeSeat.code)) {
+          this.seat = activeSeat;
+          this.mode = 'online';
+          this.roomCode = activeSeat.code;
+          this.setConnection('reconnecting');
+        } else {
+          this.renderRejoinPanel(requestedRoom);
+        }
         this.updateFlowControls();
         if (ONLINE_LOBBY_ENABLED) this.connectSocket();
         await this.ensurePlayersLoaded();
+        // Draft state may have arrived before the catalog (used for headshots).
+        if (this.lastOnlineState) this.applyOnlineDraftState(this.lastOnlineState);
+      }
+
+      renderRejoinPanel(requestedRoom) {
+        const panel = document.getElementById('rejoinPanel');
+        const saved = ONLINE_LOBBY_ENABLED ? seatStore.read(localStorage) : null;
+        if (!saved || (requestedRoom && requestedRoom.toUpperCase() !== saved.code)) {
+          panel.hidden = true;
+          return;
+        }
+        panel.innerHTML = `<p>You were in room <strong>${esc(saved.code)}</strong> as <strong>${esc(saved.name || 'a player')}</strong>.</p><div class="rejoin-actions"><button type="button" class="btn btn-primary" id="rejoinBtn">Rejoin as ${esc(saved.name || 'me')}</button><button type="button" class="btn btn-secondary" id="forgetSeatBtn">Not me</button></div>`;
+        panel.hidden = false;
+        document.getElementById('rejoinBtn').addEventListener('click', () => {
+          this.seat = saved;
+          seatStore.write(saved);
+          this.mode = 'online';
+          this.roomCode = saved.code;
+          panel.hidden = true;
+          this.setConnection('reconnecting');
+          this.connectSocket();
+          if (this.socket?.connected) this.resumeSeat();
+        });
+        document.getElementById('forgetSeatBtn').addEventListener('click', () => {
+          seatStore.clear();
+          panel.hidden = true;
+        });
+      }
+
+      rememberSeat(code, credentials, name) {
+        this.seat = { code, seatId: credentials.seatId, token: credentials.token, name };
+        this.seatBound = true;
+        seatStore.write(this.seat);
+        try { history.replaceState(null, '', `${location.pathname}?room=${code}`); } catch {}
+      }
+
+      forgetSeat() {
+        this.seat = null;
+        this.seatBound = false;
+        this.pendingCommand = null;
+        this.lastEventId = null;
+        this.lastOnlineState = null;
+        seatStore.clear();
+        try { history.replaceState(null, '', location.pathname); } catch {}
+      }
+
+      setConnection(status) {
+        this.connection = status;
+        const banner = document.getElementById('connBanner');
+        if (status === 'reconnecting' && this.seat) {
+          banner.textContent = `Connection lost. Reconnecting to room ${this.seat.code}… Your seat is held for ${Math.round((this.room?.graceMs || 30000) / 1000)}s.`;
+          banner.hidden = false;
+        } else {
+          banner.hidden = true;
+        }
+        document.body.classList.toggle('has-banner', !banner.hidden);
+        this.refreshPendingUi();
+      }
+
+      // True when this browser may send a move right now.
+      canSendNow() {
+        return this.mode === 'same' || (this.seatBound && this.connection !== 'reconnecting' && !this.pendingCommand);
+      }
+
+      resumeSeat() {
+        const seat = this.seat;
+        if (!seat || !this.socket) return;
+        this.socket.emit('room:resume', { code: seat.code, seatId: seat.seatId, token: seat.token }, response => {
+          if (this.seat !== seat) return;
+          if (!response?.ok) {
+            this.forgetSeat();
+            this.setConnection('connected');
+            this.room = null;
+            this.showSetup();
+            this.showError(`${response?.error || 'Could not rejoin that room.'} Start or join a new room.`);
+            return;
+          }
+          this.seatBound = true;
+          this.setConnection('connected');
+          if (this.mode === 'same') this.mode = 'online';
+          const room = response.room;
+          this.room = room;
+          this.roomCode = room.code;
+          this.maxPlayers = room.maxPlayers;
+          this.gameMode = room.gameMode;
+          this.rosterSize = this.gameMode === 'fullRoster10' ? 10 : 5;
+          this.updatePresence(room.players);
+          if (response.state) {
+            this.lastEventId = null;
+            this.applyOnlineDraftState(response.state);
+          } else if (room.started && room.hostId === this.seatId) {
+            void this.initializeRoomDraft(room);
+          } else {
+            this.renderLobby(room);
+            this.showScreen('lobbyScreen');
+            if (room.started) document.getElementById('lobbyStartHint').textContent = 'Host is building the shared player pool…';
+          }
+          this.flushPendingCommand();
+        });
+      }
+
+      // Send a seat command with a stable id. If the connection drops before
+      // the server answers, the same id is re-sent after the seat is resumed,
+      // and the server replays its first answer instead of applying it twice.
+      sendCommand(event, payload, onResult) {
+        if (this.pendingCommand) {
+          this.toast('Still sending your last move…', 'warn');
+          return false;
+        }
+        this.pendingCommand = { event, payload: { ...payload, code: this.roomCode, cmdId: newCommandId() }, onResult, attempts: 0 };
+        this.refreshPendingUi();
+        this.flushPendingCommand();
+        return true;
+      }
+
+      flushPendingCommand() {
+        const command = this.pendingCommand;
+        if (!command || !this.socket?.connected || !this.seatBound) return;
+        command.attempts += 1;
+        const attempt = command.attempts;
+        this.socket.timeout(5000).emit(command.event, command.payload, (error, response) => {
+          if (this.pendingCommand !== command) return;
+          if (error) {
+            // No acknowledgement. Retry the same command id while connected;
+            // after a reconnect, resumeSeat() flushes it instead.
+            if (attempt !== command.attempts) return;
+            if (command.attempts >= 4) {
+              this.pendingCommand = null;
+              this.refreshPendingUi();
+              command.onResult?.({ ok: false, error: 'The server did not answer. Check your connection and try again.' });
+            } else if (this.socket?.connected && this.seatBound) {
+              this.flushPendingCommand();
+            }
+            return;
+          }
+          if (response?.code === 'NO_SEAT') { this.seatBound = false; return; }
+          this.pendingCommand = null;
+          this.refreshPendingUi();
+          command.onResult?.(response || { ok: false, error: 'No response from server.' });
+        });
+      }
+
+      refreshPendingUi() {
+        const screen = document.querySelector('.screen.active')?.id;
+        if (screen === 'draftScreen' && this.currentPlayer) this.updateDraftUI();
+        else if (screen === 'lineupReviewScreen') this.updateReviewControls();
+      }
+
+      updatePresence(players = []) {
+        const now = Date.now();
+        this.presence = new Map(players.map(player => [player.id, {
+          ...player,
+          deadline: !player.connected && player.graceRemainingMs ? now + player.graceRemainingMs : null
+        }]));
+        this.renderPresence();
+      }
+
+      presenceSeconds(seatId) {
+        const info = this.presence.get(seatId);
+        return info?.deadline ? Math.max(0, Math.ceil((info.deadline - Date.now()) / 1000)) : 0;
+      }
+
+      presenceNote(seatId) {
+        if (this.mode === 'same') return '';
+        const info = this.presence.get(seatId);
+        if (!info || info.connected) return '';
+        if (info.away) return 'away · server acts for them';
+        return `reconnecting · ${this.presenceSeconds(seatId)}s`;
+      }
+
+      renderPresence() {
+        const offline = this.mode === 'same' ? [] : [...this.presence.values()].filter(info => !info.connected && info.id !== this.seatId);
+        const html = offline.map(info => {
+          const text = info.away
+            ? `<strong>${esc(info.name)} is away.</strong> On their turn the server folds, auto-places, or locks their best lineup.`
+            : `<strong>${esc(info.name)} is reconnecting.</strong> ${this.presenceSeconds(info.id)}s before the server takes over their turns.`;
+          return `<span class="presence-pill ${info.away ? 'away' : ''}">${text}</span>`;
+        }).join('');
+        document.querySelectorAll('[data-presence-bar]').forEach(bar => {
+          bar.innerHTML = html;
+          bar.hidden = !html;
+        });
+        const counting = offline.some(info => !info.away);
+        if (counting && !this.presenceTicker) {
+          this.presenceTicker = setInterval(() => {
+            this.renderPresence();
+            this.refreshPresenceViews();
+          }, 1000);
+        } else if (!counting && this.presenceTicker) {
+          clearInterval(this.presenceTicker);
+          this.presenceTicker = null;
+        }
+      }
+
+      // Countdown text lives in the team cards, wait bar and review hint.
+      refreshPresenceViews() {
+        const screen = document.querySelector('.screen.active')?.id;
+        if (screen === 'draftScreen' && this.currentPlayer) {
+          this.renderSidebar();
+          this.renderActionBar();
+        } else if (screen === 'lineupReviewScreen') {
+          this.updateReviewControls();
+        }
+      }
+
+      toast(message, tone = 'info', duration = 4200) {
+        const stack = document.getElementById('toastStack');
+        const node = document.createElement('div');
+        node.className = `toast ${tone}`;
+        node.textContent = message;
+        stack.appendChild(node);
+        while (stack.children.length > 3) stack.firstElementChild.remove();
+        setTimeout(() => node.remove(), duration);
+      }
+
+      showDraftEvents(events = []) {
+        const latest = events.length ? events[events.length - 1].id : 0;
+        if (this.lastEventId == null) {
+          // First state after load or resume: no backlog of toasts.
+          this.lastEventId = latest;
+          return;
+        }
+        const fresh = events.filter(event => event.id > this.lastEventId);
+        this.lastEventId = Math.max(this.lastEventId, latest);
+        fresh.slice(-3).forEach(event => {
+          const mine = event.seatId === this.seatId;
+          // Your own moves are already confirmed next to the controls.
+          if (mine && ['bid', 'fold', 'placed', 'locked', 'presence'].includes(event.type)) return;
+          if (event.type === 'sold') {
+            this.toast(mine ? `${event.text} Choose where he plays.` : event.text, mine ? 'you' : 'good');
+          } else if (['auto', 'away', 'presence'].includes(event.type)) {
+            this.toast(event.text, 'warn');
+          } else if (event.type !== 'bid') {
+            this.toast(event.text, 'info');
+          }
+        });
       }
 
       generateRoomCode() {
@@ -1920,12 +2211,38 @@
         }
         const endpoint = window.HIGHEST_BID_SOCKET_ENDPOINT || undefined;
         this.socket = window.io(endpoint);
+        this.socket.on('connect', () => {
+          if (this.seat) this.resumeSeat();
+          else this.setConnection('connected');
+        });
+        this.socket.on('disconnect', () => {
+          this.seatBound = false;
+          if (this.seat) this.setConnection('reconnecting');
+        });
+        this.socket.on('seat:replaced', () => {
+          // Another tab or device resumed this seat. Leave the credential in
+          // localStorage so this tab can take it back with Rejoin.
+          this.seat = null;
+          this.seatBound = false;
+          try { sessionStorage.removeItem(SEAT_KEY); } catch {}
+          this.setConnection('connected');
+          this.room = null;
+          this.showSetup();
+          this.renderRejoinPanel(null);
+          this.showError('This seat was opened in another tab or device, so this tab stepped aside.');
+        });
         this.socket.on('room:update', room => {
+          if (!this.seat) return;
           this.room = room;
           this.maxPlayers = room.maxPlayers;
           this.gameMode = room.gameMode;
-          this.renderNameFields();
-          this.renderLobby(room);
+          this.updatePresence(room.players);
+          if (document.getElementById('lobbyScreen').classList.contains('active')) {
+            this.renderNameFields();
+            this.renderLobby(room);
+          } else {
+            this.refreshPresenceViews();
+          }
         });
         this.socket.on('room:started', room => {
           this.room = room;
@@ -1949,7 +2266,7 @@
         // Keep the exact same canonical player builder and balanced pool used
         // in Same Computer mode. The server records this one pool and becomes
         // authoritative for every auction action after initialization.
-        if (room.hostId === this.socket?.id) {
+        if (room.hostId === this.seatId) {
           const pool = this.buildBalancedPool(this.getPoolSize());
           if (pool.length !== this.getPoolSize()) {
             this.showError('Player pool is empty. Check current_nba_players.csv.');
@@ -1966,6 +2283,13 @@
 
       applyOnlineDraftState(state) {
         if (!state || this.mode === 'same') return;
+        // Ignore an out-of-order older snapshot.
+        if (this.lastOnlineState && state !== this.lastOnlineState && (state.version ?? 0) < (this.lastOnlineState.version ?? 0)) return;
+        this.lastOnlineState = state;
+        if (state.gameMode) this.gameMode = state.gameMode;
+        this.auctionId = state.auctionId ?? null;
+        if (state.presence) this.updatePresence(state.presence);
+        this.showDraftEvents(state.events || []);
         // The server deliberately owns the draft objects. Keep only visual
         // asset data from the locally loaded catalog so ESPN images appear on
         // every device without allowing the browser to affect game state.
@@ -1997,30 +2321,48 @@
         this.lineupsLocked = state.lineupsLocked || [];
         const placement = state.lastPlacement;
         const placementKey = placement ? `${placement.playerId}:${placement.slot}:${placement.action}:${state.round}` : '';
-        if (placement && placementKey !== this._lastOnlinePlacementKey) {
+        const placementChanged = placementKey !== this._lastOnlinePlacementKey;
+        if (placement && placementChanged) {
           const team = this.players.find(item => item.id === placement.teamId);
           const player = team?.drafted.find(item => item.id === placement.playerId);
           if (player) this.showDraftMessage(this.formatPlacementMessage(player, placement.slot, placement.action));
           this._lastOnlinePlacementKey = placementKey;
         }
         if (state.phase === 'complete') {
-          void this.endGame(state.simulationSeed);
+          Sheets.close('placementOverlay');
+          if (this._renderedSeed !== state.simulationSeed || !document.getElementById('endScreen').classList.contains('active') || this._renderedWithHeadshots !== this.playerPoolLoaded) {
+            this._renderedSeed = state.simulationSeed;
+            this._renderedWithHeadshots = this.playerPoolLoaded;
+            void this.endGame(state.simulationSeed);
+          }
           return;
         }
         if (state.phase === 'lineup-review') {
           const team = this.players.find(item => item.id === state.lineupReviewTeamId);
+          const mine = !!team && team.id === this.seatId;
           this.showScreen('lineupReviewScreen');
-          if (team) this.renderLineupReview(team, team.id === this.socket?.id);
-          Sheets.close('placementOverlay');
-          this.lineupReviewPendingPlayer = null;
+          // Keep an open move sheet across presence-only updates.
+          if (!mine || placementChanged || !this.lineupReviewPendingPlayer) {
+            Sheets.close('placementOverlay');
+            this.lineupReviewPendingPlayer = null;
+          }
+          if (team) this.renderLineupReview(team, mine);
           return;
         }
+        this.lineupReviewPendingPlayer = null;
         this.showScreen('draftScreen');
         this.updateDraftUI();
-        if (state.phase === 'placement' && state.pendingPlacement?.teamId === this.socket?.id) {
-          const team = this.players.find(item => item.id === state.pendingPlacement.teamId);
-          const player = team?.drafted.find(item => item.id === state.pendingPlacement.playerId);
-          if (team && player && !Sheets.isOpen('placementOverlay')) this.openPlacementModal(team, player);
+        const pending = state.pendingPlacement;
+        if (state.phase === 'placement' && pending?.teamId === this.seatId) {
+          const team = this.players.find(item => item.id === pending.teamId);
+          const player = team?.drafted.find(item => item.id === pending.playerId);
+          // Open the sheet once per win; "Decide later" keeps it closed until
+          // the player taps Choose Position.
+          const key = `${pending.playerId}:${state.round}`;
+          if (team && player && this._autoPlacementKey !== key && !Sheets.isOpen('placementOverlay')) {
+            this._autoPlacementKey = key;
+            this.openPlacementModal(team, player);
+          }
         } else {
           Sheets.close('placementOverlay');
         }
@@ -2164,6 +2506,9 @@
             return;
           }
           this.room = response.room;
+          this.roomCode = response.room.code;
+          this.rememberSeat(response.room.code, response.seat, name);
+          this.updatePresence(response.room.players);
           this.renderLobby(this.room);
           this.showScreen('lobbyScreen');
         });
@@ -2184,28 +2529,31 @@
             return;
           }
           this.room = response.room;
+          this.roomCode = response.room.code;
+          this.rememberSeat(response.room.code, response.seat, name);
+          this.updatePresence(response.room.players);
           this.renderLobby(this.room);
           this.showScreen('lobbyScreen');
         });
       }
 
       leaveRoom() {
-        if (this.socket) {
-          this.socket.disconnect();
-          this.socket = null;
-        }
+        // Leaving is explicit: release a lobby seat now (no grace period).
+        if (this.socket?.connected && this.seatBound) this.socket.emit('room:leave', { code: this.roomCode });
+        this.forgetSeat();
         this.room = null;
+        this.setConnection('connected');
         this.showSetup();
       }
 
       renderLobby(room) {
-        const myId = this.socket?.id || '';
+        const myId = this.seatId || '';
         document.getElementById('lobbyCodeBadge').textContent = room.code;
         document.getElementById('lobbyMode').textContent = room.gameMode === 'fullRoster10' ? 'Roster 10' : 'Starters 5';
         document.getElementById('lobbyMaxPlayers').textContent = room.maxPlayers;
         document.getElementById('lobbyJoined').textContent = `${room.players.length}/${room.maxPlayers}`;
         const seats = room.players.map((player, index) => {
-          const status = player.isHost ? ['chip-lock', 'Host'] : player.ready ? ['chip-lead', 'Ready'] : ['chip-muted', 'Not ready'];
+          const status = player.connected === false ? ['chip-away', player.away ? 'Away' : 'Reconnecting'] : player.isHost ? ['chip-lock', 'Host'] : player.ready ? ['chip-lead', 'Ready'] : ['chip-muted', 'Not ready'];
           return `<li class="lobby-team"><span class="tc-badge">${index + 1}</span><span class="tc-name" title="${esc(player.name)}">${esc(player.name)}</span>${player.id === myId ? '<span class="tc-you">You</span>' : ''}<span class="status-chip ${status[0]}">${status[1]}</span></li>`;
         });
         for (let seat = room.players.length; seat < room.maxPlayers; seat++) {
@@ -2248,7 +2596,7 @@
         if (!this.room) {
           return this.startDraft();
         }
-        if (this.room.hostId !== (this.socket?.id || '')) {
+        if (this.room.hostId !== (this.seatId || '')) {
           this.showError('Only the host can start the draft');
           return;
         }
@@ -2280,7 +2628,7 @@
 
       toggleReady() {
         if (!this.room || !this.socket) return;
-        const player = this.room.players.find(p => p.id === this.socket.id);
+        const player = this.room.players.find(p => p.id === this.seatId);
         if (!player) return;
         this.socket.emit('room:set_ready', { code: this.room.code, ready: !player.ready }, response => {
           if (!response?.ok) {
@@ -2564,13 +2912,13 @@
       }
 
       viewerTeam() {
-        if (this.mode !== 'same') return this.players.find(team => team.id === this.socket?.id) || null;
+        if (this.mode !== 'same') return this.players.find(team => team.id === this.seatId) || null;
         if (this.pendingPlacement) return this.pendingPlacementTeam() || this.currentPlayer;
         return this.currentPlayer || null;
       }
 
       isViewer(team) {
-        return this.mode !== 'same' && !!team && team.id === this.socket?.id;
+        return this.mode !== 'same' && !!team && team.id === this.seatId;
       }
 
       isOutbid(team) {
@@ -2580,12 +2928,12 @@
 
       isViewerTurn() {
         if (!this.currentPlayer || !this.currentAuctionPlayer || this.pendingPlacement) return false;
-        return this.mode === 'same' || this.currentPlayer.id === this.socket?.id;
+        return this.mode === 'same' || this.currentPlayer.id === this.seatId;
       }
 
       canViewerPlace() {
         const team = this.pendingPlacementTeam();
-        return !!team && (this.mode === 'same' || team.id === this.socket?.id);
+        return !!team && (this.mode === 'same' || team.id === this.seatId);
       }
 
       lockedTeamIds() {
@@ -2689,15 +3037,26 @@
         document.querySelectorAll('#lineupReviewScreen [data-review-player]').forEach(button => button.addEventListener('click', () => {
           if (canEdit && button.dataset.reviewPlayer) this.rearrangePlayer(team.id, button.dataset.reviewPlayer, button);
         }));
-        document.getElementById('bestLineupBtn').disabled = !canEdit;
-        document.getElementById('resetLineupBtn').disabled = !canEdit;
-        document.getElementById('confirmLineupBtn').disabled = !canEdit;
-        document.querySelector('#barReview .bar-buttons').hidden = !canEdit;
-        document.getElementById('lineupReviewHint').textContent = canEdit
-          ? (starters.length === 5 ? 'All five starters set. Lock when ready.' : `Fill ${5 - starters.length} more starting slot${5 - starters.length === 1 ? '' : 's'}, or use Best Lineup.`)
-          : `Waiting for ${team.name} to lock their lineup.`;
+        this._reviewState = { teamId: team.id, canEdit, starters: starters.length };
+        this.updateReviewControls();
         this.renderRoomHeader();
         this.renderActionBar();
+      }
+
+      updateReviewControls() {
+        const review = this._reviewState;
+        if (!review) return;
+        const team = this.players.find(item => item.id === review.teamId);
+        const canEdit = review.canEdit;
+        const sendable = this.canSendNow();
+        ['bestLineupBtn', 'resetLineupBtn', 'confirmLineupBtn'].forEach(id => { document.getElementById(id).disabled = !canEdit || !sendable; });
+        document.getElementById('confirmLineupBtn').textContent = this.pendingCommand?.event === 'lineup:lock' ? 'Locking…' : 'Lock Lineup';
+        document.querySelector('#barReview .bar-buttons').hidden = !canEdit;
+        const left = 5 - review.starters;
+        const note = team ? this.presenceNote(team.id) : '';
+        document.getElementById('lineupReviewHint').textContent = canEdit
+          ? (this.mode !== 'same' && !this.seatBound ? 'Reconnecting… your lineup is saved.' : left === 0 ? 'All five starters set. Lock when ready.' : `Fill ${left} more starting slot${left === 1 ? '' : 's'}, or use Best Lineup.`)
+          : `Waiting for ${team?.name || 'the next team'} to lock their lineup${note ? ` (${note})` : ''}.`;
       }
 
       detachPlayerFromTeam(team, playerId) {
@@ -2759,7 +3118,10 @@
         const team = this.players.find(item => item.id === this.currentLineupEditor);
         if (!team) return;
         if (this.mode !== 'same') {
-          this.socket?.emit('lineup:best', { code: this.roomCode }, response => { if (!response?.ok) this.showLineupReviewError(response?.error); });
+          this.sendCommand('lineup:best', {}, response => {
+            if (response?.ok) this.showLineupReviewError(`Best legal lineup set · ${Math.round(response.score)} total slot OVR.`);
+            else this.showLineupReviewError(response?.error);
+          });
           return;
         }
         const result = this.optimizeBestLineup(team);
@@ -2771,7 +3133,10 @@
         const team = this.players.find(item => item.id === this.currentLineupEditor);
         if (!team) return;
         if (this.mode !== 'same') {
-          this.socket?.emit('lineup:reset', { code: this.roomCode }, response => { if (!response?.ok) this.showLineupReviewError(response?.error); });
+          this.sendCommand('lineup:reset', {}, response => {
+            if (response?.ok) this.showLineupReviewError('Lineup reset. Tap players to place them, or use Best Lineup.');
+            else this.showLineupReviewError(response?.error);
+          });
           return;
         }
         this.resetLineup(team);
@@ -2785,7 +3150,10 @@
         const team = this.players.find(item => item.id === this.currentLineupEditor);
         if (!team) return;
         if (this.mode !== 'same') {
-          this.socket?.emit('lineup:lock', { code: this.roomCode }, response => { if (!response?.ok) this.showLineupReviewError(response?.error); });
+          this.sendCommand('lineup:lock', {}, response => {
+            if (response?.ok) this.toast('Lineup locked.', 'good');
+            else this.showLineupReviewError(response?.error);
+          });
           return;
         }
         if (['PG', 'SG', 'SF', 'PF', 'C'].some(slot => !team.lineup[slot])) {
@@ -2804,8 +3172,10 @@
         if (this.lineupReviewPendingPlayer) {
           const reviewPlayer = this.lineupReviewPendingPlayer;
           if (this.mode !== 'same') {
-            this.socket?.emit('lineup:move', { code: this.roomCode, playerId: reviewPlayer.playerId, slot }, response => {
-              if (!response?.ok) this.setPlacementError(response?.error || 'Move could not be saved.');
+            this.sendCommand('lineup:move', { playerId: reviewPlayer.playerId, slot }, response => {
+              if (!response?.ok) { this.setPlacementError(response?.error || 'Move could not be saved.'); return; }
+              this._reviewFlashSlot = slot;
+              Sheets.close('placementOverlay');
             });
             return;
           }
@@ -2819,7 +3189,7 @@
           return;
         }
         if (this.mode !== 'same') {
-          this.socket?.emit('draft:place', { code: this.roomCode, slot }, response => {
+          this.sendCommand('draft:place', { slot, playerId: player.id }, response => {
             if (!response?.ok) this.setPlacementError(response?.error || 'Placement could not be saved.');
           });
           return;
@@ -2886,7 +3256,8 @@
         if (bid > cap) { this.showBidError(`$${bid} rejected: your max is $${cap}; the rest is held for open roster spots.`); return; }
         if (bid <= this.highestBid) { this.showBidError(`$${bid} rejected: bid at least $${this.highestBid + 1}.`); return; }
         if (this.mode !== 'same') {
-          this.socket?.emit('draft:bid', { code: this.roomCode, bid }, response => {
+          this.showBidError('');
+          this.sendCommand('draft:bid', { bid, auctionId: this.auctionId }, response => {
             if (!response?.ok) this.showBidError(`$${bid} rejected: ${response?.error || 'bid was not accepted.'}`);
           });
           return;
@@ -2918,7 +3289,7 @@
       fold() {
         if (!this.currentPlayer) return;
         if (this.mode !== 'same') {
-          this.socket?.emit('draft:fold', { code: this.roomCode }, response => {
+          this.sendCommand('draft:fold', { auctionId: this.auctionId }, response => {
             if (!response?.ok) this.showBidError(response?.error || 'Fold was not accepted.');
           });
           return;
@@ -3209,18 +3580,22 @@
         const myTurn = this.isViewerTurn();
         const cap = team ? this.maxBid(team) : 0;
         const next = this.highestBid + 1;
-        const canRaise = myTurn && team.budget > 0 && cap >= next;
+        const sendable = this.canSendNow();
+        const legal = myTurn && team.budget > 0 && cap >= next;
+        const canRaise = legal && sendable;
         const value = Number(input.value);
         const hasValue = input.value !== '' && Number.isFinite(value);
         bidBtn.disabled = !canRaise;
-        bidBtn.textContent = !canRaise ? 'No legal raise' : hasValue ? `Bid $${value}` : 'Bid';
+        bidBtn.textContent = this.pendingCommand?.event === 'draft:bid' ? 'Sending…' : !legal ? 'No legal raise' : hasValue ? `Bid $${value}` : 'Bid';
         input.disabled = !canRaise;
         document.getElementById('bidDownBtn').disabled = !canRaise || !(value > next);
         document.getElementById('bidUpBtn').disabled = !canRaise || !(value < cap);
         const maxBtn = document.getElementById('bidMaxBtn');
         maxBtn.disabled = !canRaise || value === cap;
         maxBtn.textContent = `Use max $${cap}`;
-        document.getElementById('foldBtn').disabled = !myTurn;
+        const foldBtn = document.getElementById('foldBtn');
+        foldBtn.disabled = !myTurn || !sendable;
+        foldBtn.textContent = this.pendingCommand?.event === 'draft:fold' ? 'Folding…' : 'Fold';
       }
 
       stepBid(delta) {
@@ -3237,7 +3612,10 @@
       renderWaitBar() {
         const current = this.currentPlayer;
         const me = this.viewerTeam();
-        document.getElementById('barWaitTitle').textContent = current ? `Waiting on ${current.name} to bid or fold` : 'Waiting…';
+        const note = current ? this.presenceNote(current.id) : '';
+        document.getElementById('barWaitTitle').textContent = this.mode !== 'same' && this.connection === 'reconnecting'
+          ? 'Reconnecting… your seat is held'
+          : current ? `Waiting on ${current.name} to bid or fold${note ? ` (${note})` : ''}` : 'Waiting…';
         let status = '';
         if (me) {
           if (this.highestBidder?.id === me.id) status = `You lead at $${this.highestBid} · `;
@@ -3256,8 +3634,10 @@
         const mine = this.canViewerPlace();
         const who = this.isViewer(team) ? 'You' : team?.name || '—';
         document.getElementById('barPlaceTitle').textContent = `${who} won ${player?.name || 'a player'}${price ? ` for $${price}` : ''}`;
-        document.getElementById('barPlaceMeta').textContent = mine ? 'Choose a starting slot or the bench.' : `${team?.name || 'The winner'} is choosing a position.`;
+        const note = team ? this.presenceNote(team.id) : '';
+        document.getElementById('barPlaceMeta').textContent = mine ? 'Choose a starting slot or the bench. The draft continues once he is placed.' : `${team?.name || 'The winner'} is choosing a position${note ? ` (${note})` : ''}.`;
         document.getElementById('choosePositionBtn').hidden = !mine;
+        document.getElementById('choosePositionBtn').disabled = mine && !this.canSendNow();
       }
 
       openPendingPlacement(trigger) {
@@ -3328,6 +3708,8 @@
         else if (!placer && this.isOutbid(team)) chips.push(['chip-outbid', 'Outbid']);
         if (team.drafted.length >= this.rosterSize) chips.push(['chip-muted', 'Roster full']);
         else if (!placer && this.currentAuctionPlayer && !this.activeAuctionPlayers.includes(team.id)) chips.push(['chip-muted', team.budget < 1 ? 'Out of money' : 'Folded']);
+        const presence = this.mode === 'same' ? null : this.presence.get(team.id);
+        if (presence && presence.connected === false) chips.push(['chip-away', presence.away ? 'Away' : `Reconnecting ${this.presenceSeconds(team.id)}s`]);
         return chips;
       }
 
@@ -3557,6 +3939,10 @@
           if (clutchA > clutchB) lineA.score += Math.max(1, Math.round(clutchA / 5));
           if (clutchB > clutchA) lineB.score += Math.max(1, Math.round(clutchB / 5));
         }
+        // The clutch bonus can re-tie an overtime game; break it with the same seeded RNG.
+        if (lineA.score === lineB.score) {
+          if (random() >= 0.5) lineA.score += 1; else lineB.score += 1;
+        }
         const winner = lineA.score > lineB.score ? 'A' : 'B';
         const winnerSummary = winner === 'A' ? summaryA : summaryB;
         const loserSummary = winner === 'A' ? summaryB : summaryA;
@@ -3665,12 +4051,98 @@
         return `<article class="hb-team-summary ${outcomeClass}"><div class="hb-team-label"><span>${label}</span></div><div class="hb-team-name">${esc(team.name)}</div><div class="hb-effective"><strong>${Math.round(summary.avg_rating)}</strong><span>Effective OVR</span></div><div class="hb-team-metrics"><div><strong>${stats.ppg}</strong><span>PPG</span></div><div><strong>${stats.rpg}</strong><span>RPG</span></div><div><strong>${stats.apg}</strong><span>APG</span></div></div><div class="hb-team-foot">Spent $${this.totalSpent(team)} · Penalty ${this.computeTeamPenalty(team)}</div></article>`;
       }
 
+      // Split the simulator's per-possession efficiency gap (simulateGame's
+      // makeLine) into its own terms. These are the exact deterministic inputs
+      // and weights the simulation uses, before its random per-game swing, so
+      // the explanation never claims more than the model actually computes.
+      modelEdges(summaryA, summaryB, gamesPlayed, chemistry = { a: 50, b: 50 }) {
+        const A = summaryA, B = summaryB;
+        const per100 = value => value * 100;
+        const matchup = 0.0018;
+        const turnoverRate = s => clamp(0.145 - (s.passing - 65) * 0.0010 - (s.fitScore - 65) * 0.00025, 0.095, 0.158);
+        const weakLink = s => Math.max(0, 70 - s.weakLink) * 0.14;
+        const full = this.gameMode === 'fullRoster10';
+        const lateSeries = gamesPlayed.length
+          ? gamesPlayed.reduce((sum, game) => sum + Math.max(0, game - 3), 0) / gamesPlayed.length
+          : 0;
+        const depthA = A.benchDepth ?? A.benchDepthScore ?? 50;
+        const depthB = B.benchDepth ?? B.benchDepthScore ?? 50;
+        const rows = [
+          { label: 'Offense rating', note: 'avg OFF of all rostered players', a: A.avg_off_rating, b: B.avg_off_rating, edge: per100(0.0024 * (A.avg_off_rating - B.avg_off_rating)) },
+          { label: 'Defense rating', note: 'avg DEF of all rostered players', a: A.avg_def_rating, b: B.avg_def_rating, edge: per100(0.0024 * (A.avg_def_rating - B.avg_def_rating)) },
+          { label: 'Shot creation', note: 'top-3 starter offense + assists', a: A.shotCreation, b: B.shotCreation, edge: per100(matchup * 0.11 * (A.shotCreation - B.shotCreation)) },
+          { label: 'Perimeter defense', note: 'guards and wings', a: A.perimeterDefense, b: B.perimeterDefense, edge: per100(matchup * 0.11 * (A.perimeterDefense - B.perimeterDefense)) },
+          { label: 'Spacing', note: 'guard and wing outside scoring', a: A.spacing, b: B.spacing, edge: per100(matchup * 0.05 * (A.spacing - B.spacing)) },
+          { label: 'Rim pressure', note: 'PF/C inside scoring', a: A.rimPressure, b: B.rimPressure, edge: per100(matchup * 0.09 * (A.rimPressure - B.rimPressure)) },
+          { label: 'Rim protection', note: 'PF/C interior defense', a: A.rimProtection, b: B.rimProtection, edge: per100(matchup * 0.14 * (A.rimProtection - B.rimProtection)) },
+          { label: 'Rebounding', note: 'PF/C', a: A.rebounding, b: B.rebounding, edge: per100(matchup * 0.12 * (A.rebounding - B.rebounding)) },
+          { label: 'Position fit & chemistry', note: `fit score, includes chemistry ${chemistry.a} vs ${chemistry.b}`, a: A.fitScore, b: B.fitScore, edge: per100(matchup * 0.08 * (A.fitScore - B.fitScore)) },
+          { label: 'Turnovers', note: 'guard passing and fit → turnover rate', a: A.passing, b: B.passing, edge: per100(-0.10 * (turnoverRate(A) - turnoverRate(B))) },
+          { label: 'Weakest starter', note: 'penalized below 70', a: A.weakLink, b: B.weakLink, edge: per100(-0.0007 * (weakLink(A) - weakLink(B))) },
+          { label: 'Out-of-position penalty', note: 'rating points lost to slot fit (lower is better)', a: A.penalty, b: B.penalty, edge: per100(-0.0007 * 0.10 * (A.penalty - B.penalty)) }
+        ];
+        if (full) {
+          const relief = 2 * (depthA - depthB) * (0.03 + lateSeries * 0.015) * 0.0008;
+          const fatigue = 0.0012 * 0.035 * (Math.max(0, depthA - 65) - Math.max(0, depthB - 65));
+          rows.push({ label: 'Bench depth', note: 'weighted bench rating; grows later in the series', a: depthA, b: depthB, edge: per100(relief + fatigue) });
+        }
+        const total = rows.reduce((sum, row) => sum + row.edge, 0);
+        const clutch = (A.starPowerScore - B.starPowerScore) * 0.03 + (A.passing - B.passing) * 0.01;
+        return { rows, total, clutch };
+      }
+
+      renderModelBreakdown(result, teamA, teamB) {
+        const target = document.getElementById('hbWhy');
+        document.getElementById('hbWhySection').hidden = teamA === teamB;
+        if (teamA === teamB) { target.innerHTML = ''; return; }
+        const { rows, total, clutch } = this.modelEdges(result.summaryA, result.summaryB, result.games.map(game => game.game), { a: this.calculateChemistry(teamA.drafted), b: this.calculateChemistry(teamB.drafted) });
+        const you = team => this.mode !== 'same' && team.id === this.seatId ? ' (you)' : '';
+        const nameA = `${esc(teamA.name)}${you(teamA)}`;
+        const nameB = `${esc(teamB.name)}${you(teamB)}`;
+        const favoredIsA = total >= 0;
+        const favored = favoredIsA ? nameA : nameB;
+        const underdog = favoredIsA ? nameB : nameA;
+        const margin = Math.abs(total);
+        const winnerIsA = result.seriesWinner === 'A';
+        const winner = winnerIsA ? nameA : nameB;
+        const fmt = value => `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(1)}`;
+        const forSide = isA => rows.filter(row => (isA ? row.edge : -row.edge) > 0.05).sort((x, y) => Math.abs(y.edge) - Math.abs(x.edge));
+        const favoredEdges = forSide(favoredIsA).slice(0, 2).map(row => `${row.label.toLowerCase()} (${Math.abs(row.edge).toFixed(1)})`);
+        const underdogEdges = forSide(!favoredIsA).slice(0, 1).map(row => `${row.label.toLowerCase()} (${Math.abs(row.edge).toFixed(1)})`);
+        let lead;
+        if (margin < 1) {
+          lead = `<strong>Near coin flip.</strong> Before random game-to-game swings, the model had these teams within ${margin.toFixed(1)} points per 100 possessions, so the series came down to variance.`;
+        } else if ((total >= 0) === winnerIsA) {
+          lead = `<strong>${winner} was the model favorite and won.</strong> Before random swings, it rated ${favored} <strong>${margin.toFixed(1)} points per 100 possessions</strong> better. Largest modeled edges: ${favoredEdges.join(' and ') || 'spread across many small factors'}.${underdogEdges.length ? ` ${underdog}'s best edge was ${underdogEdges[0]}.` : ''}`;
+        } else {
+          lead = `<strong>Upset: ${winner} won as the model underdog.</strong> The model rated ${favored} ${margin.toFixed(1)} points per 100 possessions better (mostly ${favoredEdges.join(' and ') || 'many small factors'}), but each simulated game adds a random swing of a few points per team, and ${winner} won enough of them.`;
+        }
+        const maxEdge = Math.max(0.5, ...rows.map(row => Math.abs(row.edge)));
+        const sorted = [...rows].sort((x, y) => Math.abs(y.edge) - Math.abs(x.edge));
+        const rowHtml = sorted.map(row => {
+          const lowerIsBetter = row.label === 'Out-of-position penalty';
+          const aBetter = lowerIsBetter ? row.a < row.b : row.a > row.b;
+          const bBetter = lowerIsBetter ? row.b < row.a : row.b > row.a;
+          const width = Math.min(100, Math.abs(row.edge) / maxEdge * 100);
+          const side = Math.abs(row.edge) < 0.05 ? 'even' : row.edge > 0 ? esc(teamA.name) : esc(teamB.name);
+          return `<div class="why-row" role="row"><div class="why-label" role="cell">${row.label}<small>${esc(row.note)}</small></div><div class="num ${aBetter ? 'win-a' : ''}" role="cell">${Math.round(row.a)}</div><div class="num ${bBetter ? 'win-b' : ''}" role="cell">${Math.round(row.b)}</div><div class="why-edge" role="cell"><span class="side a"><i style="width:${row.edge > 0 ? width : 0}%"></i></span><span class="side b"><i style="width:${row.edge < 0 ? width : 0}%"></i></span><span class="why-edge-label">${side === 'even' ? 'even' : `${Math.abs(row.edge).toFixed(1)} → ${side}`}</span></div></div>`;
+        }).join('');
+        const clutchSide = Math.abs(clutch) < 0.01 ? null : clutch > 0 ? nameA : nameB;
+        target.innerHTML = `<p class="why-lead">${lead}</p>
+          <div class="why-table" role="table" aria-label="Model inputs side by side">
+            <div class="why-row head" role="row"><div role="columnheader">Model input</div><div class="num" role="columnheader" title="${esc(teamA.name)}">${nameA}</div><div class="num" role="columnheader" title="${esc(teamB.name)}">${nameB}</div><div class="why-edge-h" role="columnheader">Edge, pts / 100 poss.</div></div>
+            ${rowHtml}
+            <div class="why-row total" role="row"><div class="why-label" role="cell"><strong>Net modeled edge</strong><small>sum of the rows above</small></div><div role="cell"></div><div role="cell"></div><div class="why-edge" role="cell"><span class="why-edge-label"><strong>${fmt(total)} for ${esc(teamA.name)}</strong></span></div></div>
+          </div>
+          <p class="why-note">Edges are the simulator's own formula terms: each team's points per 100 possessions comes from its offense vs. the opponent's defense plus these matchup inputs. Each game then adds a random swing of up to ±6 per team${this.gameMode === 'fullRoster10' ? '; bench depth matters more in later games' : ''}.${clutchSide ? ` In games decided by 8 or fewer, ${clutchSide} also got the clutch bonus point(s) from star power and passing.` : ''}${this.players.length > 2 ? ' With more than two teams, the two highest composite team scores play the series.' : ''}</p>`;
+      }
+
       renderSeriesTable(result, teamA, teamB) {
         document.getElementById('hbColA').textContent = teamA.name;
         document.getElementById('hbColB').textContent = teamB.name;
         document.getElementById('hbTableBody').innerHTML = result.games.map(game => {
           const isA = game.winner === 'A';
-          return `<tr class="${isA ? 'hb-row-a-win' : 'hb-row-b-win'} ${Math.abs(game.scoreA - game.scoreB) <= 5 ? 'hb-close-game' : ''}"><td class="hb-td-game">Game ${game.game}</td><td class="hb-td-a">${game.scoreA}</td><td class="hb-td-b">${game.scoreB}</td><td class="hb-td-winner"><strong class="${isA ? 'hb-winner-a' : 'hb-winner-b'}">${isA ? teamA.name : teamB.name}</strong><br><span class="hb-team-foot">${game.swingReason || 'overall team edge'}</span></td></tr>`;
+          return `<tr class="${isA ? 'hb-row-a-win' : 'hb-row-b-win'} ${Math.abs(game.scoreA - game.scoreB) <= 5 ? 'hb-close-game' : ''}"><td class="hb-td-game">Game ${game.game}</td><td class="hb-td-a">${game.scoreA}</td><td class="hb-td-b">${game.scoreB}</td><td class="hb-td-winner"><strong class="${isA ? 'hb-winner-a' : 'hb-winner-b'}">${isA ? teamA.name : teamB.name}</strong><br><span class="hb-team-foot">by ${Math.abs(game.scoreA - game.scoreB)}</span></td></tr>`;
         }).join('');
       }
 
@@ -3721,6 +4193,7 @@
         this.renderSeriesTable(result, teamA, teamB);
         this.renderStatComparison(teamA, teamB);
         this.renderFinalLineups(teamA, teamB, winnerTeam);
+        this.renderModelBreakdown(result, teamA, teamB);
         document.getElementById('barEndTitle').textContent = `${winnerTeam.name} wins the series ${Math.max(result.winsA, result.winsB)}–${Math.min(result.winsA, result.winsB)}`;
         this.renderAuctionRecap(teamA, teamB);
         const otherTeams = ranked.slice(2);
@@ -3798,6 +4271,16 @@
         this.lineupReviewPendingPlayer = null;
         this.pendingOverlayAction = null;
         this.auctionHistory = [];
+        this._reviewState = null;
+        if (this.seat) {
+          // The finished room stays readable for others; this browser lets go.
+          if (this.socket?.connected && this.seatBound) this.socket.emit('room:leave', { code: this.roomCode });
+          this.forgetSeat();
+          this.room = null;
+          this.mode = 'same';
+          document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === 'same'));
+          this.updateFlowControls();
+        }
         this.showSetup();
         this.renderNameFields();
       }
